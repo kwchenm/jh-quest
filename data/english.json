@@ -19,7 +19,7 @@
 ["My father ____ to work by bus every day.", "goes", "go", "going", "is go", "主詞第三人稱單數，現在簡單式動詞加 es。", "主詞 My father 是第三人稱單數，動詞要加 es，不能用原形。", "句子裡沒有 be 動詞，不能只用 going。", "is 後面不能直接接原形 go。"],
 ["____ your sister like music?", "Does", "Do", "Is", "Are", "主詞 your sister 是第三人稱單數，疑問句用 Does。", "Do 配 I、you 或複數；your sister 是第三人稱單數。", "後面有一般動詞 like，問句要用助動詞，不用 be 動詞。", "後面有一般動詞 like，而且 Are 配複數主詞。"],
 ["She doesn't ____ breakfast at home.", "have", "has", "having", "had", "doesn't 後面接原形動詞。", "doesn't 已經表示第三人稱單數，後面動詞要還原成原形。", "doesn't 後面要接原形，不能接 V-ing。", "doesn't 是現在式，後面接原形，不能接過去式。"],
-["Tom is ____ late for school. He is a good student.", "never", "always", "usually", "often", "依句意，好學生「從不」遲到。", "「總是遲到」和「好學生」矛盾。", "「通常遲到」和「好學生」矛盾。", "「常常遲到」和「好學生」矛盾。"],
+["Tom is ____ late for school. He is a good student.", "never", "always", "usually", "often", "後一句說他是好學生，所以應該是「從不遲到」，要用 never；always、usually、often 都表示常常遲到。", "「總是遲到」和「好學生」矛盾。", "「通常遲到」和「好學生」矛盾。", "「常常遲到」和「好學生」矛盾。"],
 ["A: ____ do you go to the library?  B: Twice a week.", "How often", "How many", "How far away", "How much", "回答是頻率（一週兩次），用 How often 詢問。", "How many 問可數名詞的數量，例如幾本書。", "How far away 問距離有多遠；B 回答的是次數，要用 How often。", "How much 問價格或不可數名詞的量。"],
 ["Amy ____ English every night.", "studies", "studys", "study", "studying", "子音 + y 結尾的動詞，去 y 加 ies。", "子音 + y 結尾要去 y 加 ies，不是直接加 s。", "主詞 Amy 是第三人稱單數，動詞要變化。", "句子裡沒有 be 動詞，不能只用 studying。"]
 ]},
@@ -27,7 +27,7 @@
 ["I ____ at home yesterday.", "was", "am", "were", "is", "yesterday 是過去時間，主詞 I 用 was。", "am 是現在式，yesterday 是過去。", "were 配 you 或複數；主詞 I 的過去式用 was。", "is 是現在式，而且不能配 I。"],
 ["They ____ a movie last night.", "watched", "watch", "watches", "watching", "last night 為過去時間，規則動詞加 ed。", "last night 是過去，要用過去式。", "watches 是第三人稱單數現在式；主詞是 They，而且是過去。", "沒有 be 動詞，不能只用 watching。"],
 ["Did you ____ your homework?", "finish", "finished", "finishes", "finishing", "助動詞 Did 後面接原形動詞。", "Did 已經表示過去了，後面動詞要用原形。", "Did 後面要接原形，不能加 es。", "Did 後面要接原形，不能接 V-ing。"],
-["She ____ to Japan two years ago.", "went", "goes", "go", "gone", "go 的過去式是 went。", "two years ago 是過去，不能用現在式 goes。", "two years ago 是過去，要用過去式 went。", "gone 是過去分詞，要搭配 have / has。"],
+["She ____ to Japan two years ago.", "went", "goes", "go", "gone", "two years ago（兩年前）表示過去的時間，要用過去式；go 的過去式是不規則變化的 went。", "two years ago 是過去，不能用現在式 goes。", "two years ago 是過去，要用過去式 went。", "gone 是過去分詞，要搭配 have / has。"],
 ["We didn't ____ any milk this morning.", "buy", "bought", "buys", "buying", "didn't 後面接原形動詞。", "didn't 已經表示過去，後面要用原形。", "didn't 後面要接原形，不能加 s。", "didn't 後面要接原形，不能接 V-ing。"],
 ["He ____ a letter to his grandmother last week.", "wrote", "writes", "written", "write", "write 的過去式是 wrote，過去分詞是 written。", "last week 是過去，不能用現在式 writes。", "written 是過去分詞，要搭配 have / has。", "last week 是過去，要用過去式 wrote。"]
 ]},
@@ -43,8 +43,8 @@
 ["I enjoy ____ basketball after school.", "playing", "to play", "play", "played", "enjoy 後面接動名詞（V-ing）。", "enjoy 後面只能接 V-ing，不能接不定詞。", "enjoy 是動詞，後面不能直接再接原形動詞。", "enjoy 後面要接 V-ing，不能接過去式。"],
 ["He wants ____ a doctor in the future.", "to be", "being", "be", "is", "want 後面接不定詞（to + 原形動詞）。", "want 後面接不定詞 to V，不接 V-ing。", "want 後面要先加 to，不能直接接原形。", "一句話裡不能有兩個主要動詞 wants 和 is。"],
 ["____ it rains tomorrow, we will stay home.", "If", "Because", "So", "But", "if 表示條件；條件句用現在式代替未來式。", "明天還沒發生，不是原因，是條件。", "so 表示結果，要放在後半句前面。", "but 表示轉折，下雨和待在家沒有相反的意思。"],
-["She was sick, ____ she didn't go to school.", "so", "because", "if", "but", "前因後果用 so（所以）。", "because 後面要接原因；「沒去上學」是結果。", "if 表示假設，但她已經生病了。", "but 表示轉折；生病和沒上學是因果，不是相反。"],
-["____ English well is not easy.", "Speaking", "Speak", "Speaks", "Spoke", "動名詞可當主詞，視為單數。", "原形動詞不能直接當主詞。", "speaks 是動詞，不能當主詞。", "spoke 是過去式動詞，不能當主詞。"],
+["She was sick, ____ she didn't go to school.", "so", "because", "if", "but", "「生病」是原因，「沒去上學」是結果；連接前因和後果，要用 so（所以）。", "because 後面要接原因；「沒去上學」是結果。", "if 表示假設，但她已經生病了。", "but 表示轉折；生病和沒上學是因果，不是相反。"],
+["____ English well is not easy.", "Speaking", "Speak", "Speaks", "Spoke", "句子的主詞要是名詞；動詞加 -ing 變成動名詞 Speaking，就可以當主詞，而且視為單數，所以後面用 is。", "原形動詞不能直接當主詞。", "speaks 是動詞，不能當主詞。", "spoke 是過去式動詞，不能當主詞。"],
 ["Thank you for ____ me.", "helping", "help", "to help", "helped", "介系詞 for 後面接動名詞。", "介系詞 for 後面不能接原形動詞。", "介系詞 for 後面不能再接 to V。", "介系詞 for 後面不能接過去式。"]
 ]},
 {"id":"en8b1","g":8,"s":"下","t":"過去進行式與特殊動詞","k":"was / were V-ing、授與動詞、使役動詞、感官動詞","q":[
