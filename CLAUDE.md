@@ -7,7 +7,7 @@
 - localStorage 鍵是 `'jhq-v1'`（`js/app.js` 的 `KEY`），**不可更改**。
 - 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen}`。
   - `last`：上次進入的科目。`mute`：音效開關。`seen`：看過登艦引導。
-- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq`。
+- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq, srs, miss, t10, exam`。
   - `core`：{單元 id: {e, g, b}}，三個能量核心。
   - `wrong`：{題目 id: 剩幾次答對才消失}，就是錯題本。
   - `best`：{'sprint' + 年級: 迷霧突襲最佳紀錄}。
@@ -16,9 +16,13 @@
   - `ust`：{單元 id: {n, r, h}}，章節作答紀錄：`n` 是總作答次數，`r` 是總答對次數，`h` 是最近 20 次對錯（`'1'` 代表對、`'0'` 代表錯的字串）。
   - `rv`：{sel, n, note}，章節複習的選擇、題數、要不要先複習重點。
   - `bq`：{單元 id: [題目 id, …]}，最近 Boss 戰出過的題目（最新的在前，最多 60 個），用來輪換題目。
+  - `srs`：{題目 id: {box: 1～5, due: 'YYYY-MM-DD'}}，間隔複習卡片（邏輯在 `js/srs.js`）。沒有 `srs` 的舊存檔，第一次載入時把 `wrong` 裡的題目轉成 `{box: 1, due: 今天}`；`wrong` 本身不動、意思不變。
+  - `miss`：{題目 id: [選錯誤選項 1、2、3 的次數]}，迷思分析用。索引對應題目的錯誤選項欄位，所以**調換錯誤選項的順序會讓統計對不上**。
+  - `t10`：{d, n}，今日 10 分鐘最後完成的日期、總共完成幾天。
+  - `exam`：{sel, date, from, done}，段考倒數的章節範圍、考試日期、計畫開始日、{日期: 1} 哪幾天做完。
   - 更舊的存檔還有 `stars`、`learned`，`P()` 會把它們轉成 `core`，但不刪除。
 - **新欄位只能新增**，並在 `P()` 裡補預設值或做遷移；不可更改或刪除舊欄位，也不可改變舊欄位的意思。
-- 存檔裡會存「單元 id」（例如 `ma7a1`，在 `core`、`ust`、`rv.sel`、`at`）和「題目 id」（在 `wrong`），兩者都不能任意改名。
+- 存檔裡會存「單元 id」（例如 `ma7a1`，在 `core`、`ust`、`rv.sel`、`at`、`exam.sel`）和「題目 id」（在 `wrong`、`srs`、`miss`、`bq`），兩者都不能任意改名。
 
 ## 2. 不可破壞部署
 
@@ -32,9 +36,10 @@
 ```bash
 node scripts/validate.mjs
 node scripts/test-labs.mjs
+node scripts/test-srs.mjs
 ```
 
-- 部署流程也會先跑這兩支，失敗就不會上線。
+- 部署流程也會先跑這三支，失敗就不會上線。
 - 新增資料欄位（`data/` 裡的 JSON）時，要同步更新 `scripts/validate.mjs` 與 `README.md`。
 - 改到遊戲流程時，建議再跑自動試玩。先用 `python -m http.server 5173` 開本機伺服器，然後在瀏覽器主控台執行：
   ```js
@@ -42,6 +47,8 @@ node scripts/test-labs.mjs
   await __autoAll(() => true, {wrong: true})   // 91 顆星球全部玩一遍；每種題目先故意答錯一次，檢查錯誤說明
                                                // 回傳結果的 bad 是空陣列才算通過
   await __trainOne(['ma7a1', 'ch7a2'], {answer: 'mix'})   // 弱點特訓，答對、答錯混著來
+  await __todayOne({answer: 'mix'})                       // 今日 10 分鐘（含 30 秒重點）
+  await __examOne(['ma7a1', 'ma7a2', 'bi7a3'], 5, {answer: 'mix'})   // 段考倒數：選範圍、填日期、做今天的份量
   ```
 
 ## 4. 保持純靜態
