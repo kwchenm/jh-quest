@@ -1,0 +1,74 @@
+# 維護鐵則（國中知識星航 jh-quest）
+
+給國中七～九年級學生用的純靜態學習遊戲，推送到 `main` 會自動部署到 GitHub Pages（https://kwchenm.github.io/jh-quest/ ）。修改任何東西之前先讀完這份規則；這些規則優先於「順手改一下」。
+
+## 1. 不可破壞既有存檔
+
+- localStorage 鍵是 `'jhq-v1'`（`js/app.js` 的 `KEY`），**不可更改**。
+- 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen}`。
+  - `last`：上次進入的科目。`mute`：音效開關。`seen`：看過登艦引導。
+- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv`。
+  - `core`：{單元 id: {e, g, b}}，三個能量核心。
+  - `wrong`：{題目 id: 剩幾次答對才消失}，就是錯題本。
+  - `best`：{'sprint' + 年級: 迷霧突襲最佳紀錄}。
+  - `at`：{科目 id: 單元 id}，太空船停在哪顆星球。
+  - `daily`：{d, boss, game, right, got}，每日任務。
+  - `ust`：{單元 id: {n, r, h}}，章節作答紀錄，`h` 是最近 20 次對錯。
+  - `rv`：{sel, n, note}，章節複習的選擇、題數、要不要先複習重點。
+  - 更舊的存檔還有 `stars`、`learned`，`P()` 會把它們轉成 `core`，但不刪除。
+- **新欄位只能新增**，並在 `P()` 裡補預設值或做遷移；不可更改或刪除舊欄位，也不可改變舊欄位的意思。
+- 存檔裡會存「單元 id」（例如 `ma7a1`，在 `core`、`ust`、`rv.sel`、`at`）和「題目 id」（在 `wrong`），兩者都不能任意改名。
+
+## 2. 不可破壞部署
+
+- `.github/workflows/pages.yml` 只把 `index.html css js data` 複製到 `_site`（`cp -r index.html css js data _site/`）。
+- 網站執行時需要的新頂層檔案或資料夾，必須同步加進那行 `cp`。
+- 不屬於網站的檔案不要加進去，例如 `README.md`、`CLAUDE.md`、`package.json`、`scripts/`、`.github/`。
+- 改了 CSS 或 JS，要把 `index.html` 裡所有 `?v=` 版本號加一，否則瀏覽器會讀到舊快取。
+
+## 3. 每次修改都要通過檢查
+
+```bash
+node scripts/validate.mjs
+node scripts/test-labs.mjs
+```
+
+- 部署流程也會先跑這兩支，失敗就不會上線。
+- 新增資料欄位（`data/` 裡的 JSON）時，要同步更新 `scripts/validate.mjs` 與 `README.md`。
+- 改到遊戲流程時，建議再跑自動試玩。先用 `python -m http.server 5173` 開本機伺服器，然後在瀏覽器主控台執行：
+  ```js
+  await import('/scripts/autoplay.js')
+  await __autoAll(() => true, {wrong: true})        // 88 顆星球全部玩一遍，每關故意答錯一次
+  await __trainOne(['ma7a1', 'ch7a2'], {answer: 'mix'})   // 弱點特訓
+  ```
+
+## 4. 保持純靜態
+
+不加相依套件、不加後端、不上傳任何個資（包括學習紀錄）。也不加需要付費 API 金鑰的自動化。
+
+## 5. 題目 ID
+
+- 目前題目 ID 由題目文字算出（都在 `js/app.js` 的 `loadBank()`）：
+  - 題庫題目：`u.id + ':' + hash(題目文字)`。
+  - 知識碎片的快問（和題庫不重複的那些）：`u.id + '#' + hash(chk 題目文字)`。
+- 所以**改動題目文字會讓錯題本裡的那一題失效**。
+- 必須先完成「穩定題目 ID」機制（使用者的「提示詞 1」）再修改題目文字。
+- 做 ID 遷移時，兩種舊格式（`:` 和 `#`）都要能對應到新 ID，舊的錯題紀錄不能遺失。
+
+## 6. 內容品質
+
+- 每個錯誤選項都要寫出原因：題庫是 9 個欄位，快問是 7 個，`validate.mjs` 會檢查不可空白。
+- 不確定的史實或數字**不要編造**，要標記待核對。
+- 目前資料裡還沒有「待核對」欄位；要新增時依第 3 條同步更新 `validate.mjs` 與 `README.md`。
+
+## 7. 小步提交
+
+每個 commit 只做一件事，訊息要寫清楚改了什麼、跑了哪些檢查。例如：
+
+```
+修正 ma7a1 第 3 題的錯誤原因
+
+- 錯 2 的原因原本寫成…，改成…
+
+檢查：validate.mjs ✔、test-labs.mjs ✔
+```
