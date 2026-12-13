@@ -29,7 +29,8 @@ export function loadAll() {
   for (const s of man.subjects) {
     const b = readJSON(s.file), les = s.lessons ? readJSON(s.lessons).lessons : {};
     for (const u of b.units) {
-      u.q.forEach((raw, i) => bank.push({sid: s.id, name: s.name, uid: u.id, i, raw, id: u.id + ':' + (raw[9] || hash(raw[0])), q: raw[0], right: raw[1]}));
+      u.q.flatMap(it => Array.isArray(it) ? [[it, null]] : it.qs.map(r => [r, it])).forEach(([raw, set], i) =>   // 題組攤平成一題一題
+        bank.push({sid: s.id, name: s.name, uid: u.id, g: u.g, i, raw, set, id: u.id + ':' + (raw[9] || hash(raw[0])), q: raw[0], right: raw[1]}));
       ((les[u.id] || {}).cards || []).forEach((c, ci) => {
         if (Array.isArray(c.chk)) chk.push({sid: s.id, uid: u.id, card: ci, raw: c.chk, id: u.id + '#' + hash(c.chk[0]), q: c.chk[0], right: c.chk[1]});
       });

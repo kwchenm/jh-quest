@@ -7,7 +7,7 @@
 - localStorage 鍵是 `'jhq-v1'`（`js/app.js` 的 `KEY`），**不可更改**。
 - 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen}`。
   - `last`：上次進入的科目。`mute`：音效開關。`seen`：看過登艦引導。
-- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv`。
+- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq`。
   - `core`：{單元 id: {e, g, b}}，三個能量核心。
   - `wrong`：{題目 id: 剩幾次答對才消失}，就是錯題本。
   - `best`：{'sprint' + 年級: 迷霧突襲最佳紀錄}。
@@ -15,6 +15,7 @@
   - `daily`：{d, boss, game, right, got}，每日任務。
   - `ust`：{單元 id: {n, r, h}}，章節作答紀錄：`n` 是總作答次數，`r` 是總答對次數，`h` 是最近 20 次對錯（`'1'` 代表對、`'0'` 代表錯的字串）。
   - `rv`：{sel, n, note}，章節複習的選擇、題數、要不要先複習重點。
+  - `bq`：{單元 id: [題目 id, …]}，最近 Boss 戰出過的題目（最新的在前，最多 60 個），用來輪換題目。
   - 更舊的存檔還有 `stars`、`learned`，`P()` 會把它們轉成 `core`，但不刪除。
 - **新欄位只能新增**，並在 `P()` 裡補預設值或做遷移；不可更改或刪除舊欄位，也不可改變舊欄位的意思。
 - 存檔裡會存「單元 id」（例如 `ma7a1`，在 `core`、`ust`、`rv.sel`、`at`）和「題目 id」（在 `wrong`），兩者都不能任意改名。
@@ -38,7 +39,7 @@ node scripts/test-labs.mjs
 - 改到遊戲流程時，建議再跑自動試玩。先用 `python -m http.server 5173` 開本機伺服器，然後在瀏覽器主控台執行：
   ```js
   await import('/scripts/autoplay.js')
-  await __autoAll(() => true, {wrong: true})   // 88 顆星球全部玩一遍；每種題目先故意答錯一次，檢查錯誤說明
+  await __autoAll(() => true, {wrong: true})   // 91 顆星球全部玩一遍；每種題目先故意答錯一次，檢查錯誤說明
                                                // 回傳結果的 bad 是空陣列才算通過
   await __trainOne(['ma7a1', 'ch7a2'], {answer: 'mix'})   // 弱點特訓，答對、答錯混著來
   ```
@@ -63,7 +64,8 @@ node scripts/test-labs.mjs
 
 - 每個錯誤選項都要寫出原因：題庫是 9 個欄位，快問是 7 個，`validate.mjs` 會檢查不可空白。
 - 不確定的史實或數字**不要編造**，要標記待核對。
-- 目前資料裡還沒有「待核對」欄位；要新增時依第 3 條同步更新 `validate.mjs` 與 `README.md`。
+- 「待核對」用選填的 `"todo-verify": true` 標在單元或題組上，並在 PR 列出；課本出處 `ref` 還是估計值時加 `"est": true`。格式見 README。
+- 七年級每個單元至少 12 題、每題標難度（第 11 欄 1／2／3）、三種難度都要有，`validate.mjs` 會檢查。
 
 ## 7. 小步提交
 

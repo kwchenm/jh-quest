@@ -16,17 +16,31 @@ const distinct = arr => new Set(arr.map(x => x.trim())).size === arr.length;
 const boldOK = s => (s.match(/\*\*/g) || []).length % 2 === 0;
 
 export function checkQuestion(q) {
-  if (!Array.isArray(q) || (q.length !== 9 && q.length !== 10)) return '必須是 9 或 10 個欄位的陣列（題目、4 個選項、正解說明、3 個錯誤原因、選填的穩定 key）';
-  if (q.some(x => typeof x !== 'string')) return '每個欄位都必須是字串';
+  if (!Array.isArray(q) || q.length < 9 || q.length > 11) return '必須是 9～11 個欄位的陣列（題目、4 個選項、正解說明、3 個錯誤原因、選填的穩定 key、選填的難度）';
+  if (q.slice(0, 10).some(x => typeof x !== 'string')) return '前 10 個欄位都必須是字串';
+  if (q.length === 11 && ![1, 2, 3].includes(q[10])) return '第 11 欄（難度）只能是 1 暖身、2 進階、3 挑戰';
   if (q.slice(0, 5).some(x => !x.trim())) return '題目與選項不可空白';
-  if (q.slice(5).some(x => !x.trim())) return '正解說明與每個錯誤選項的原因都不可空白';
+  if (q.slice(5, 9).some(x => !x.trim())) return '正解說明與每個錯誤選項的原因都不可空白';
   if (!distinct(q.slice(1, 5))) return '四個選項不可重複';
   if (!q.slice(1, 5).includes(q[1])) return '正確答案不在選項中';
-  if (q.length === 10 && !/^[0-9A-Za-z_-]{1,32}$/.test(q[9])) return '第 10 欄（穩定 key）只能是英文字母、數字、_ 或 -';
+  if (q.length >= 10 && !(q.length === 11 && q[9] === '') && !/^[0-9A-Za-z_-]{1,32}$/.test(q[9])) return '第 10 欄（穩定 key）只能是英文字母、數字、_ 或 -（只填難度時可以是空字串）';
   if (q[0].length > 300 || q.slice(1, 5).some(x => x.length > 120)) return '題目或選項過長';
   if (q.slice(5).some(x => x.length > 160)) return '說明過長';
   return null;
 }
+
+// 題組：{type:'set', title?, passage, fig?, src?, 'todo-verify'?, qs:[題目, …]}
+export function checkSet(t) {
+  if (t.type !== 'set') return 'type 必須是 set';
+  if (!isStr(t.passage) || t.passage.length > 900) return 'passage（文章）不可空白，且不超過 900 字';
+  if (!Array.isArray(t.qs) || t.qs.length < 2 || t.qs.length > 4) return 'qs 必須有 2～4 題';
+  if (t.fig !== undefined && !(isStr(t.fig) && /^<(svg|table)[\s>]/.test(t.fig.trim()) && /<\/(svg|table)>$/.test(t.fig.trim()))) return 'fig 必須是完整的 <svg>…</svg> 或 <table>…</table>';
+  if (t.fig !== undefined && /<script|\son\w+=/i.test(t.fig)) return 'fig 不可以有 script 或事件屬性';
+  if (t.src !== undefined && (!isStr(t.src) || (/會考/.test(t.src) && !t.src.includes('依 108 課綱會考出題方式改編')))) return 'src 提到會考時只能寫「依 108 課綱會考出題方式改編」，不可編造年份題號';
+  if (t['todo-verify'] !== undefined && typeof t['todo-verify'] !== 'boolean') return 'todo-verify 必須是 true / false';
+  return null;
+}
+const checkRef = r => r === undefined || (r && typeof r === 'object' && Object.keys(r).every(k => k === 'est' ? typeof r[k] === 'boolean' : isStr(r[k])));
 
 export function checkLesson(L) {
   const errs = [];
@@ -86,13 +100,27 @@ export function validateAll() {
       if (ids.has(u.id)) errors.push(`${s.file}: 單元代號重複 ${u.id}`);
       ids.add(u.id); unitIds.add(u.id);
       if (![7, 8, 9].includes(u.g) || !['上', '下'].includes(u.s) || !u.t) errors.push(`${u.id}: 年級／學期／標題有誤`);
-      const seen = new Set();
-      u.q.forEach((q, i) => {
+      if (!checkRef(u.ref)) errors.push(`${u.id}: ref 必須是 {"版本":"冊次章節", "est":true/false}`);
+      if (u['todo-verify'] !== undefined && typeof u['todo-verify'] !== 'boolean') errors.push(`${u.id}: todo-verify 必須是 true / false`);
+      const seen = new Set(), flat = [];
+      u.q.forEach((it, i) => {
+        if (Array.isArray(it)) return flat.push([it, `第 ${i + 1} 題`]);
+        const e = it && typeof it === 'object' ? checkSet(it) : '必須是題目陣列或題組物件';
+        if (e) return errors.push(`${u.id} 第 ${i + 1} 項（題組）: ${e}`);
+        it.qs.forEach((q, k) => flat.push([q, `第 ${i + 1} 項題組的第 ${k + 1} 題`]));
+      });
+      flat.forEach(([q, where]) => {
         const err = checkQuestion(q);
-        if (err) errors.push(`${u.id} 第 ${i + 1} 題: ${err}`);
-        else if (seen.has(q[0])) errors.push(`${u.id} 第 ${i + 1} 題: 題目重複`);
+        if (err) errors.push(`${u.id} ${where}: ${err}`);
+        else if (seen.has(q[0])) errors.push(`${u.id} ${where}: 題目重複`);
         seen.add(q[0]); total++;
       });
+      if (u.g === 7) {                              // 七年級：每章至少 12 題，三種難度都要有
+        if (flat.length < 12) errors.push(`${u.id}: 七年級每個單元至少 12 題（目前 ${flat.length} 題）`);
+        const lv = flat.map(([q]) => q[10]);
+        if (lv.some(x => x === undefined)) errors.push(`${u.id}: 七年級的每一題都要標難度（第 11 欄）`);
+        else if ([1, 2, 3].some(x => !lv.includes(x))) errors.push(`${u.id}: 三種難度（1 暖身、2 進階、3 挑戰）都要有`);
+      }
     }
     if (!s.lessons) { errors.push(`${s.id}: manifest 沒有 lessons`); continue; }
     let les;

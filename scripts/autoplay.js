@@ -30,7 +30,7 @@ class Stop extends Error {}
 async function playOne(uid, part = 'all', wrong = false) {
   const D = await load(), U = D.units[uid], L = D.lessons[uid], seen = new Set(), did = new Set();
   const once = k => wrong && !did.has(k) && !!did.add(k);           // 每個關卡只故意答錯一次
-  const qs = U.q.map(q => ({ q: q[0], right: q[1] })).concat(L.cards.filter(c => c.chk).map(c => ({ q: c.chk[0], right: c.chk[1] })));
+  const qs = U.q.flatMap(q => Array.isArray(q) ? [q] : q.qs).map(q => ({ q: q[0], right: q[1] })).concat(L.cards.filter(c => c.chk).map(c => ({ q: c.chk[0], right: c.chk[1] })));
   let checked = 0, wrongSeen = 0, gw = null;
   const commit = (b, where) => { b.click(); if (!$('#sc #nx')) throw new Stop(where + '：按了確定作答，卻沒有停下來顯示說明'); };
   window.__fast = true;
@@ -141,7 +141,7 @@ window.__playOne = playOne;
 /* 弱點特訓：__trainOne(['ma7a1','ma7a2'], {wrong: true, answer: 'wrong' | 'right' | 'mix'})
    會檢查：每題只出一次、按確定後一定停下來說明、迷霧條的數字和結算一致。 */
 async function trainOne(ids, opt = {}) {
-  const D = await load(), qs = ids.flatMap(id => D.units[id].q.map(q => ({q: q[0], right: q[1], uid: id}))
+  const D = await load(), qs = ids.flatMap(id => D.units[id].q.flatMap(q => Array.isArray(q) ? [q] : q.qs).map(q => ({q: q[0], right: q[1], uid: id}))
     .concat(D.lessons[id].cards.filter(c => c.chk).map(c => ({q: c.chk[0], right: c.chk[1], uid: id}))));
   const cards = ids.flatMap(id => D.lessons[id].cards), asked = [], did = new Set();
   const once = k => !!opt.wrong && !did.has(k) && !!did.add(k);
