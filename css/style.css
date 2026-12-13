@@ -565,3 +565,37 @@ details.chf[open] summary{border-color:var(--acc)}
 .qmeta{margin:0 0 6px} .lvt{display:inline-block; font-size:.78rem; font-weight:800; padding:2px 8px; border-radius:99px; border:1px solid var(--line)}
 .lvt.lv1{color:var(--ok)} .lvt.lv2{color:var(--blue)} .lvt.lv3{color:#fb923c}
 .ref{margin-top:8px; font-size:.85rem; color:var(--mute)} .ref small{margin-left:4px}
+
+/* ---------- 今日 10 分鐘、30 秒重點、迷思分析、段考倒數 ---------- */
+.cont.t10{--c:var(--acc); background:linear-gradient(135deg,#3a2f6e,#1b2450)}
+.cont.t10.done{--c:var(--ok)}
+.cont .t10i{display:grid; place-items:center; border-radius:50%; background:#0006}
+.ct2 small + b + small{display:block; color:var(--mute); font-size:.8rem}
+.miss{margin:6px 0; padding:8px 10px; border-radius:10px; background:#fb718522; border-left:3px solid var(--bad); font-size:.92rem}
+.srs{display:inline-block; font-size:.78rem; color:var(--mute); background:#0006; border-radius:99px; padding:2px 8px; margin-bottom:4px}
+.srs.due{color:#1a1a2e; background:var(--acc); font-weight:700}
+.gate .big{font-size:3rem}
+.brief{background:var(--card); border-radius:var(--r); padding:12px 14px; margin-bottom:12px}
+.brief h2{margin-top:0}
+.bfu h3{display:flex; align-items:center; gap:8px; margin:12px 0 6px}
+.bfu h3 .pl{width:34px; height:34px; font-size:1rem}
+.bfu ul{list-style:none; padding:0; margin:0}
+.bfu li{display:flex; gap:8px; padding:6px 0; border-bottom:1px dashed var(--line); line-height:1.5}
+.bfu li:last-child{border:0}
+.bfe{flex:none}
+.bff{display:block; color:var(--mute)}
+.examhd{text-align:center}
+.examhd .cdn{font-size:1.2rem} .examhd .cdn b{font-size:2rem; color:var(--acc)}
+.examhd small{color:var(--mute)}
+.today2 h2{margin-top:0}
+.plan{list-style:none; padding:0; margin:0}
+.plan li{display:grid; grid-template-columns:7.5em 1fr 1.6em; gap:8px; padding:6px 4px; border-bottom:1px dashed var(--line)}
+.plan li:last-child{border:0}
+.plan li.cur{background:#ffd16622; border-radius:8px; font-weight:700}
+.plan li.past{color:var(--mute)}
+.plan .pd{color:var(--mute)}
+.mastery{display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin-bottom:8px}
+.mastery b{font-size:2rem; color:var(--acc)}
+.mastery .accb{flex-basis:100%; max-width:none; height:10px}
+.mastery .accb i{background:var(--acc)}
+.fld input[type=date]{background:var(--card2); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; color-scheme:dark}

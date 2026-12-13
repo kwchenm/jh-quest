@@ -16,7 +16,7 @@ const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 
 const today = () => new Date().toLocaleDateString('sv');
 const CN = {7: '七', 8: '八', 9: '九'};
 const GRADES = [[0, '全部年級'], [7, '七年級'], [8, '八年級'], [9, '九年級']];
-const LABS = window.LABS || {};
+const LABS = window.LABS || {}, SRS = window.SRS;
 let RUN = 0;                                             // 換頁時遞增，讓上一頁的計時器失效
 const tm = ms => window.__fast ? Math.min(ms, 25) : ms;   // 自動測試時加速
 const later = (fn, ms) => { const my = RUN; setTimeout(() => { if (my === RUN) fn(); }, tm(ms)); };
@@ -66,6 +66,10 @@ function P() {
   ['wrong', 'best', 'at', 'ust', 'bq'].forEach(k => { p[k] = p[k] || {}; });   // bq：每章 Boss 戰最近出過的題目（新的在前）
   p.rv = p.rv || {sel: [], n: 10, note: true};            // 章節複習：選了哪些章節、題數、要不要先複習重點
   p.coins = p.coins || 0; p.ship = p.ship || '🚀'; p.ships = p.ships || ['🚀']; p.daily = p.daily || {d: ''};
+  SRS.migrate(p, today());                                // srs：間隔複習卡片 {題目 id: {box, due}}；舊存檔把錯題本裡的題目轉成第 1 階、今天到期
+  p.miss = p.miss || {};                                  // miss：{題目 id: [選錯誤選項 1、2、3 的次數]}
+  p.t10 = p.t10 || {d: '', n: 0};                         // t10：今日 10 分鐘（最後完成的日期、總共完成幾天）
+  p.exam = p.exam || {sel: [], date: '', from: '', done: {}};   // exam：段考倒數（章節範圍、考試日期、計畫開始日、哪幾天做完）
   return p;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} };
@@ -84,10 +88,13 @@ function tally(uid, ok) {                        // 每一章最近 20 次作答
   const p = P(), t = p.ust[uid] = p.ust[uid] || {n: 0, r: 0, h: ''};
   t.n++; if (ok) t.r++; t.h = (t.h + (ok ? 1 : 0)).slice(-20); save();
 }
-function record(q, ok) {
+function record(q, ok, pick) {                   // pick：選到的選項文字（答錯時用來記錄迷思）
   const p = P(); p.done++; if (ok) p.right++;
   if (!ok) p.wrong[q.id] = 2;
   else if (p.wrong[q.id]) { if (--p.wrong[q.id] <= 0) delete p.wrong[q.id]; }
+  SRS.review(p.srs, q.id, ok, today());
+  const wi = !ok && pick != null ? (q.wrongs || []).indexOf(pick) : -1;
+  if (wi >= 0) { const m = p.miss[q.id] = p.miss[q.id] || [0, 0, 0]; m[wi] = (m[wi] || 0) + 1; }
   tally(q.uid, ok);
 }
 const WK = [['w0', '⚪ 還沒練習'], ['w1', '🟢 很穩'], ['w2', '🟡 還不穩'], ['w3', '🔴 待加強']];
@@ -186,6 +193,8 @@ function nextPick() {
   for (const s of [subj(DB.last), ...SUBJECTS].filter(Boolean)) { const u = s.units.filter(inGrade).find(v => stars(v.id) < 3); if (u) return u; }
   return null;
 }
+function examPill() { const ex = P().exam, pl = examPlan(ex);
+  return pl && pl.left >= 0 ? `<a class="btn ghost" href="#/exam">📅 段考倒數 ${pl.left} 天</a>` : '<a class="btn ghost" href="#/exam">📅 段考倒數</a>'; }
 function viewHome() {
   const p = P(), nx = nextPick(), d = daily(), qd = QUESTS.filter(q => d.got[q[0]]).length;
   const nodes = SUBJECTS.map(s => {
@@ -195,9 +204,10 @@ function viewHome() {
   }).join('');
   app.innerHTML = heroHTML() +
     (nx ? `<a class="cont" href="#/u/${nx.id}" style="--c:${subj(nx.sid).color}">${planet(nx)}<span class="ct2"><small>${stars(nx.id) ? '繼續點亮' : '下一站'}・${esc(subj(nx.sid).name)}星系</small><b>${esc(nx.t)}</b></span><span class="go">▶</span></a>` : '') +
+    t10Card() +
     `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b><span class="mute sm">　每完成一項 +30 ✨</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div></details>
     <h1>星際航圖</h1>` + gradeChips() + `<div class="space gal" id="sp">${nodes}<div class="ship">${p.ship}</div></div>
-    <div class="row c"><a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
+    <div class="row c">${examPill()}<a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
   const sp = $('#sp'), at = () => $(`[data-sid="${DB.last || ''}"] .gorb`, sp) || $('.gorb', sp);
   park(sp, at()); window.__repark = () => park(sp, at());
   sp.onclick = e => { const a = e.target.closest('.gnode'); if (!a) return; e.preventDefault(); DB.last = a.dataset.sid; save(); fly(sp, $('.gorb', a), () => { location.hash = a.getAttribute('href'); }); };
@@ -506,7 +516,7 @@ function stepQuick(box, x, done, c) {            // 關鍵字太少的卡片：�
     if (b && !b.disabled) { pick = +b.dataset.i; return pickOpt(box, b); }
     if (!e.target.closest('#cf') || pick < 0) return;
     const ok = opts[pick] === q.right, rq = x.u.all.find(o => sameQ(o, q)); revealOpts(box, q, opts, pick); ok ? sfx.ok() : sfx.no();
-    if (rq) record(rq, ok);                        // 答錯也會記進錯題本
+    if (rq) record(rq, ok, opts[pick]);                        // 答錯也會記進錯題本
     $('#qf', box).innerHTML = note(ok ? '<b class="ok">✔ 答對了！</b>每個選項為什麼對、為什麼錯，都寫在選項下面。'
       : `<b class="no">✘ 答錯了</b>　正確答案是「<b>${esc(q.right)}</b>」。看看選項下面的說明，弄懂為什麼。`, ok) + refHTML({uid: x.u.id});
     nextBtn($('#qf', box), '收進圖鑑 →', !ok, () => { earn(x, 8, ok ? 6 : 3); done(); });
@@ -801,7 +811,7 @@ function battle(box, cfg, done) {
       why = `<br><span class="sm">${ok ? '' : `正確答案是「<b>${esc(q.right)}</b>」。`}每個選項為什麼對、為什麼錯，都寫在選項下面。</span>`;
     }
     why += refHTML(q);
-    if (q.id) record(q, ok);
+    if (q.id) record(q, ok, cur.tf ? (b.dataset.tf === '1' ? cur.cand : null) : cur.opts[+b.dataset.i]);
     st.log.push({q, ok});
     const ch = TR && CH.find(c => c.uid === q.uid); if (ch && ok) ch.r++;
     let head;
@@ -863,12 +873,12 @@ function stepBoss(box, x, done) {
   const lvOf = g => Math.min(...g.map(q => q.lv || 2));
   const byLv = (a, b) => (a.lv || 2) - (b.lv || 2);                                 // 題組裡的小題也由淺到深
   const qs = [...first.sort((a, b) => lvOf(a) - lvOf(b)).flatMap(g => g.sort(byLv)), ...gs.flat()];   // 其餘的題目（答錯時才會用到）照「最久沒出」的順序接在後面
-  battle(box, {name: boss.n, e: boss.e, qs, order: true, n: 8, hearts: 3}, res => {
+  briefGate(box, [x.u], {e: boss.e, t: boss.n + ' 出現了！'}, () => battle(box, {name: boss.n, e: boss.e, qs, order: true, n: 8, hearts: 3}, res => {
     const asked = res.log.map(l => l.q.id).filter(Boolean);
     p.bq[x.u.id] = [...asked, ...hist.filter(id => !asked.includes(id))].slice(0, 60); save();
     if (res.win) { earn(x, 20 + res.right * 3, 20 + res.hearts * 10); bump('boss'); }
     done(res);
-  });
+  }));
 }
 function arena(cfg) {                           // 不屬於單一星球的戰鬥
   if (!cfg.qs.length) { app.innerHTML = `<a class="back" href="${cfg.back}">← 返回</a><p class="mute">目前沒有題目。</p>`; return; }
@@ -917,44 +927,64 @@ function viewSprint() {
   $('#go').onclick = () => { const qs = pool().filter(q => !q.set); if (!qs.length) return toast('先選至少一個科目');
     arena({title: '迷霧突襲', back: '#/sprint', name: '迷霧怪群', e: '👾', timer: 60, tag: true, n: 999, qs}); };
 }
+/* 迷思分析：這一題最常選的錯誤選項（p.miss[id] = [錯誤選項 1、2、3 被選的次數]） */
+function topMiss(q) {
+  const m = P().miss[q.id]; if (!m) return null;
+  let i = -1; m.forEach((c, k) => { if (c > 0 && (i < 0 || c > m[i])) i = k; });
+  return i >= 0 && q.wrongs[i] ? {i, n: m[i], opt: q.wrongs[i], why: (q.whys || [])[i] || ''} : null;
+}
+const missHTML = q => { const t = topMiss(q); return t ? `<div class="miss">🤔 你最常選的錯誤想法：「<b>${esc(t.opt)}</b>」${t.n > 1 ? `（${t.n} 次）` : ''}<br><span class="sm">為什麼不對：${esc(t.why)}</span></div>` : ''; };
+const md5 = d => d.slice(5).replace('-', '/');
+const srsTag = id => { const c = P().srs[id]; if (!c) return '';
+  return SRS.isDue(c, today()) ? '<span class="srs due">⏰ 今天該複習</span>' : `<span class="srs">📅 ${md5(c.due)} 再複習・第 ${c.box} 階</span>`; };
+const byDueQ = qs => SRS.byDue(qs.map(q => q.id), P().srs, today()).map(id => QS[id]);
 function viewWrong() {
   const p = P();
   Object.keys(p.wrong).forEach(id => { if (!QS[id]) delete p.wrong[id]; });
-  const list = Object.keys(p.wrong).map(id => QS[id]), by = {};
+  const list = byDueQ(Object.keys(p.wrong).map(id => QS[id])), by = {};       // 依到期日排序：最該複習的在最前面
+  const due = list.filter(q => SRS.isDue(p.srs[q.id], today())).length;
   list.forEach(q => (by[q.sid] = by[q.sid] || []).push(q));
-  app.innerHTML = `<h1>📒 錯題本</h1><p class="mute">答錯的題目會變成「迷霧殘黨」躲在這裡。之後再答對 2 次，牠就會消失。</p>` +
-    (list.length ? `<div class="row"><button class="btn" id="redo">👻 錯題復仇戰（${list.length} 題）</button></div>` : '<div class="panel">目前沒有錯題，太厲害了！🎉</div>') +
+  app.innerHTML = `<h1>📒 錯題本</h1><p class="mute">答錯的題目會變成「迷霧殘黨」躲在這裡。之後再答對 2 次，牠就會消失。題目依「該複習的日期」排序：答錯隔天複習，之後答對一次，間隔就拉長成 3、7、14、30 天。</p>` +
+    (list.length ? `<div class="row"><button class="btn" id="redo">👻 錯題復仇戰（${Math.min(10, list.length)} 題・今天到期 ${due} 題）</button></div>` : '<div class="panel">目前沒有錯題，太厲害了！🎉</div>') +
     Object.keys(by).map(sid => { const s = subj(sid);
       return `<h2>${s.icon} ${esc(s.name)}（${by[sid].length}）</h2><div class="panel"><ul class="wl">` + by[sid].map(q =>
-        `<li>${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${(q.whys || []).some(Boolean) ? `<details class="sm why2"><summary>其他選項為什麼錯？</summary><ul>${q.wrongs.map((w, i) => `<li>✘ <b>${esc(w)}</b>：${esc(q.whys[i] || '')}</li>`).join('')}</ul></details>` : ''}<a class="sm" href="#/u/${q.uid}">🪐 回到「${esc(UNITS[q.uid].t)}」</a></li>`).join('') + '</ul></div>';
+        `<li>${srsTag(q.id)}${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${missHTML(q)}${(q.whys || []).some(Boolean) ? `<details class="sm why2"><summary>其他選項為什麼錯？</summary><ul>${q.wrongs.map((w, i) => `<li>✘ <b>${esc(w)}</b>：${esc(q.whys[i] || '')}</li>`).join('')}</ul></details>` : ''}<a class="sm" href="#/u/${q.uid}">🪐 回到「${esc(UNITS[q.uid].t)}」</a></li>`).join('') + '</ul></div>';
     }).join('');
-  if (list.length) $('#redo').onclick = () => arena({title: '錯題復仇戰', back: '#/wrong', name: '迷霧殘黨', e: '👻', qs: list, n: Math.min(10, list.length), hearts: 3, tag: true});
+  if (list.length) $('#redo').onclick = () => arena({title: '錯題復仇戰', back: '#/wrong', name: '迷霧殘黨', e: '👻', qs: list, order: true, n: Math.min(10, list.length), hearts: 3, tag: true});   // order：照到期日出題
 }
 
 /* ---------- 章節複習：選年級 → 選科目 → 選章節，針對比較弱的章節特訓 ---------- */
 const keyTerms = L => [...new Set(L.cards.flatMap(c => (c.b.match(/\*\*(.+?)\*\*/g) || []).map(t => t.slice(2, -2))))];
 const weakFirst = (a, b) => { const A = weak(a.id), B = weak(b.id); return B.lv - A.lv || A.acc - B.acc || B.wr - A.wr; };
-function viewReview(sid) {
-  const p = P(), rv = p.rv, subs = SUBJECTS.filter(s => s.units.some(inGrade));
+function viewReview(sid, ex) {                   // ex：段考倒數的「選範圍」（共用選章節的畫面）
+  const p = P(), rv = p.rv, H = ex ? p.exam : rv, base = ex ? '#/exam/edit/' : '#/review/', subs = SUBJECTS.filter(s => s.units.some(inGrade));
   const s = subs.find(x => x.id === sid) || subs.find(x => x.id === DB.last) || subs[0]; if (!s) return viewHome();
-  rv.sel = rv.sel.filter(id => UNITS[id]);
+  H.sel = H.sel.filter(id => UNITS[id]);
   const us = s.units.filter(inGrade), groups = {};
   us.forEach(u => (groups[u.g + u.s] = groups[u.g + u.s] || []).push(u));
-  app.innerHTML = `<h1>🎯 章節複習</h1>
+  app.innerHTML = `${ex ? '<h1>📅 段考倒數：選考試範圍</h1>' : '<h1>🎯 章節複習</h1>'}
     <p class="mute">選年級、選科目，再點選想加強的章節（可以跨科目一起選）。每一章都會顯示最近的答對率和錯題數：<span class="wk w3">🔴 待加強</span> <span class="wk w2">🟡 還不穩</span> <span class="wk w1">🟢 很穩</span></p>
     <div class="rvs"><b class="rvn">① 選年級</b>${gradeChips()}</div>
     <div class="rvs"><b class="rvn">② 選科目</b><div class="chips">${subs.map(x => { const n = x.units.filter(inGrade).filter(u => weak(u.id).lv >= 2).length;
-      return `<a class="chip ${x.id === s.id ? 'on' : ''}" href="#/review/${x.id}">${x.icon} ${esc(x.name)}${n ? `<i class="wn" title="${n} 個比較弱的章節">${n}</i>` : ''}</a>`; }).join('')}</div></div>
+      return `<a class="chip ${x.id === s.id ? 'on' : ''}" href="${base}${x.id}">${x.icon} ${esc(x.name)}${n ? `<i class="wn" title="${n} 個比較弱的章節">${n}</i>` : ''}</a>`; }).join('')}</div></div>
     <div class="rvs"><b class="rvn">③ 選章節 <small class="mute">${esc(s.name)}</small></b>
       <div class="row"><button class="btn ghost sm" id="rauto">🎯 自動選出弱點</button><button class="btn ghost sm" id="rall">這一科全選</button><button class="btn ghost sm" id="rnone">清除這一科</button></div>
       <div id="rlist"></div></div>
     <div class="rvs" id="rgo"></div>`;
   const draw = () => {
-    $('#rlist').innerHTML = Object.keys(groups).sort().map(k => `<h3 class="rvh">${CN[groups[k][0].g]}年級${groups[k][0].s}學期</h3>` + groups[k].map(u => { const w = weak(u.id), on = rv.sel.includes(u.id);
+    $('#rlist').innerHTML = Object.keys(groups).sort().map(k => `<h3 class="rvh">${CN[groups[k][0].g]}年級${groups[k][0].s}學期</h3>` + groups[k].map(u => { const w = weak(u.id), on = H.sel.includes(u.id);
       return `<button class="chrow ${on ? 'on' : ''}" data-u="${u.id}" aria-pressed="${on}"><span class="ck">${on ? '✔' : ''}</span>${planet(u)}<span class="cht"><b>${esc(u.t)}</b><small>${esc(u.k)}</small>
         <span class="chs"><em class="wk ${w.cls}">${w.label}</em><small>${w.n ? `最近 ${w.n} 次作答答對 ${pct(w)}%` : '還沒有作答紀錄'}${w.wr ? `・錯題 ${w.wr} 題` : ''}</small></span>${w.n ? `<i class="accb ${w.cls}"><i style="width:${pct(w)}%"></i></i>` : ''}</span></button>`; }).join('')).join('')
       || '<p class="mute">這個年級沒有這個科目的章節。</p>';
-    const sel = rv.sel.map(id => UNITS[id]), N = sel.reduce((n, u) => n + u.all.length, 0);
+    if (ex) { const sel = H.sel.map(id => UNITS[id]);
+      $('#rgo').innerHTML = `<b class="rvn">④ 考試日期</b>` + (sel.length
+        ? `<div class="chips">${sel.map(u => `<button class="chip on sm2" data-x="${u.id}" aria-label="取消 ${esc(u.t)}">${subj(u.sid).icon} ${esc(u.t)} ✕</button>`).join('')}</div>
+          <div class="row"><label class="fld">考試日期 <input type="date" id="exd" min="${today()}" value="${esc(p.exam.date >= today() ? p.exam.date : '')}"></label></div>
+          <button class="btn wide" id="exgo">📅 建立倒數計畫（${sel.length} 章）</button>
+          <p class="mute sm">建立後每天會排好一份 10 分鐘的複習：先輪流複習每一章（章節多就一天複習幾章），考前最後一天做總複習。完成後會顯示整個範圍的掌握度。</p>`
+        : '<p class="mute">還沒選章節：在上面點選考試範圍的章節，可以跨科目一起選。</p>');
+      return; }
+    const sel = H.sel.map(id => UNITS[id]), N = sel.reduce((n, u) => n + u.all.length, 0);
     const opts = [10, 20].filter(k => k < N).concat(0), n = opts.includes(rv.n) ? rv.n : 0, cards = rv.note ? Math.min(4, sel.length) : 0;
     $('#rgo').innerHTML = `<b class="rvn">④ 開始複習</b>` + (sel.length
       ? `<div class="chips">${sel.map(u => `<button class="chip on sm2" data-x="${u.id}" aria-label="取消 ${esc(u.t)}">${subj(u.sid).icon} ${esc(u.t)} ✕</button>`).join('')}</div>
@@ -964,26 +994,32 @@ function viewReview(sid) {
         <p class="mute sm">流程：${cards ? `先複習 ${cards} 張重點卡（讀完再把關鍵字填回去）→ ` : ''}${n || N} 題特訓（錯題本裡的題目優先出）→ 看每一章的進步。每題都要按「確定作答」，只有一次機會，對錯都會說明原因。</p>`
       : '<p class="mute">還沒選章節：在上面點章節就能選，也可以按「🎯 自動選出弱點」。</p>');
   };
-  const add = list => list.forEach(u => { if (!rv.sel.includes(u.id)) rv.sel.push(u.id); });
-  $('#rlist').onclick = e => { const b = e.target.closest('[data-u]'); if (!b) return; const id = b.dataset.u, i = rv.sel.indexOf(id); if (i >= 0) rv.sel.splice(i, 1); else rv.sel.push(id); sfx.tap(); save(); draw(); };
+  const add = list => list.forEach(u => { if (!H.sel.includes(u.id)) H.sel.push(u.id); });
+  $('#rlist').onclick = e => { const b = e.target.closest('[data-u]'); if (!b) return; const id = b.dataset.u, i = H.sel.indexOf(id); if (i >= 0) H.sel.splice(i, 1); else H.sel.push(id); sfx.tap(); save(); draw(); };
   $('#rgo').onclick = e => {
-    const x = e.target.closest('[data-x]'); if (x) { rv.sel = rv.sel.filter(id => id !== x.dataset.x); sfx.tap(); save(); return draw(); }
+    const x = e.target.closest('[data-x]'); if (x) { H.sel = H.sel.filter(id => id !== x.dataset.x); sfx.tap(); save(); return draw(); }
+    if (ex) { if (e.target.closest('#exgo')) { const d = $('#exd').value; if (!d || d < today()) return toast('請選擇今天或以後的考試日期');
+      Object.assign(p.exam, {date: d, from: today(), done: {}}); save(); location.hash = '#/exam'; } return; }
     const k = e.target.closest('[data-n]'); if (k) { rv.n = +k.dataset.n; sfx.tap(); save(); return draw(); }
     if (e.target.closest('#rnote')) { rv.note = !rv.note; sfx.tap(); save(); return draw(); }
-    if (e.target.closest('#rstart') && rv.sel.length) location.hash = '#/train/' + rv.sel.join(',');
+    if (e.target.closest('#rstart') && H.sel.length) location.hash = '#/train/' + H.sel.join(',');
   };
   $('#rauto').onclick = () => { const w = us.filter(u => weak(u.id).lv >= 2).sort(weakFirst);
     if (!w.length) return toast(`${s.name}目前沒有偵測到比較弱的章節 👍 可以自己點選想複習的章節`);
     add(w); sfx.tap(); save(); draw(); toast(`選出 ${w.length} 個比較弱的章節`); };
   $('#rall').onclick = () => { add(us); sfx.tap(); save(); draw(); };
-  $('#rnone').onclick = () => { rv.sel = rv.sel.filter(id => !us.some(u => u.id === id)); sfx.tap(); save(); draw(); };
+  $('#rnone').onclick = () => { H.sel = H.sel.filter(id => !us.some(u => u.id === id)); sfx.tap(); save(); draw(); };
   draw();
+}
+function dueFirst(qs) {                           // 出題順序：已到期的間隔複習題（最早到期的先）→ 還在錯題本的 → 其他（隨機）
+  const p = P(), t = today(), d = qs.filter(q => SRS.isDue(p.srs[q.id], t)), rest = qs.filter(q => !d.includes(q));
+  return [...byDueQ(d), ...shuffle(rest.filter(q => p.wrong[q.id])), ...shuffle(rest.filter(q => !p.wrong[q.id]))];
 }
 function viewTrain(ids) {
   const p = P(), rv = p.rv, us = [...new Set(ids)].map(id => UNITS[id]).filter(Boolean).sort(weakFirst);
   if (!us.length) { location.hash = '#/review'; return; }
   const before = {}; us.forEach(u => { before[u.id] = weak(u.id); });
-  const lists = us.map(u => [...shuffle(u.all.filter(q => p.wrong[q.id])), ...shuffle(u.all.filter(q => !p.wrong[q.id]))]);   // 錯題本裡的題目優先
+  const lists = us.map(u => dueFirst(u.all));          // 到期的複習題（依到期日）→ 錯題本裡的題目 → 其他題目
   const qs = []; for (let k = 0; lists.some(l => l.length); k = (k + 1) % lists.length) if (lists[k].length) qs.push(lists[k].shift());   // 各章輪流出題
   runTrain(us, qs.slice(0, rv.n && rv.n < qs.length ? rv.n : qs.length), rv.note, before);
 }
@@ -1006,7 +1042,7 @@ function runTrain(us, qs, notes, before) {
     const st = steps[i];
     if (st.f) { box.style.setProperty('--c', subj(st.u.sid).color); return st.f(box, st.x, () => { i++; run(); }, st.c); }
     box.style.removeProperty('--c');
-    battle(box, {train: true, name: '弱點特訓', qs, order: true, tag: true, chapters: us.map(u => u.id)}, res => trainReport(us, res, gain, back, before));
+    briefGate(box, us, {e: '🎯', t: `弱點特訓（${qs.length} 題）`}, () => battle(box, {train: true, name: '弱點特訓', qs, order: true, tag: true, chapters: us.map(u => u.id)}, res => trainReport(us, res, gain, back, before)));
   };
   run();
 }
@@ -1026,7 +1062,119 @@ function trainReport(us, res, gain, back, before) {
     ${miss.length ? `<h2>這次答錯的 ${miss.length} 題（已經記進錯題本）</h2><div class="panel"><ul class="wl">${miss.map(q => `<li>${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}<span class="sm mute">${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</span></li>`).join('')}</ul></div>` : '<p class="c">這次沒有答錯的題目 🎉</p>'}
     <div class="row c"><button class="btn" id="again">再特訓一次</button>${miss.length ? `<button class="btn ghost" id="redo">👻 只練這次答錯的 ${miss.length} 題</button>` : ''}<a class="btn ghost" href="${back}">回章節複習</a></div></div></div>`;
   $('#again').onclick = () => viewTrain(us.map(u => u.id));
-  const rd = $('#redo'); if (rd) rd.onclick = () => { const v = us.filter(u => miss.some(q => q.uid === u.id)), b = {}; v.forEach(u => { b[u.id] = weak(u.id); }); runTrain(v, shuffle(miss), false, b); };
+  const rd = $('#redo'); if (rd) rd.onclick = () => { const v = us.filter(u => miss.some(q => q.uid === u.id)), b = {}; v.forEach(u => { b[u.id] = weak(u.id); }); runTrain(v, dueFirst(miss), false, b); };
+}
+
+/* ---------- 30 秒重點：Boss 戰、特訓、今日 10 分鐘、段考複習開始前可以先看（重用知識卡內容） ---------- */
+const firstLine = b => { let t = b.split('\n')[0]; const k = t.indexOf('。'); if (k > 0) t = t.slice(0, k + 1);
+  if (t.length > 90) t = t.slice(0, 88) + '…'; if ((t.match(/\*\*/g) || []).length % 2) t += '**'; return t; };
+function briefHTML(us) {
+  return '<div class="brief"><h2>📖 30 秒重點</h2>' + us.slice(0, 4).map(u => { const L = LESSONS[u.id]; if (!L) return '';
+    return `<div class="bfu"><h3>${planet(u)}<span>${esc(u.t)}</span></h3><ul>${L.cards.map(c => `<li><span class="bfe">${c.e || '💡'}</span><span><b>${esc(c.t)}</b>　${md(firstLine(c.b))}${c.flip ? `<small class="bff">${c.flip.slice(0, 4).map(f => `${md(f[0])}：${md(f[1])}`).join('；')}</small>` : ''}</span></li>`).join('')}</ul>
+      ${L.game && L.game.recap ? `<div class="exp good sm">🧠 ${md(L.game.recap)}</div>` : ''}</div>`; }).join('') + (us.length > 4 ? `<p class="mute sm c">（還有 ${us.length - 4} 章，可以到圖鑑看完整筆記）</p>` : '') + '</div>';
+}
+function briefGate(box, us, head, go) {
+  const start = () => { box.innerHTML = ''; go(); };
+  box.innerHTML = `<div class="panel gate c"><div class="big">${head.e}</div><h2>${esc(head.t)}</h2><p class="mute">開始前，要不要先花 30 秒看一下重點？</p>
+    <div class="row c"><button class="btn ghost" id="b30">📖 先看 30 秒重點</button><button class="btn" id="bgo">直接開始 →</button></div></div>`;
+  $('#b30', box).onclick = () => { sfx.tap(); box.innerHTML = briefHTML(us) + '<div class="row c"><button class="btn" id="bgo">看完了，開始 →</button></div>'; $('#bgo', box).onclick = start; window.scrollTo(0, 0); };
+  $('#bgo', box).onclick = start;
+}
+
+/* ---------- 今日 10 分鐘、段考倒數：排好題目 → 30 秒重點（可選）→ 特訓式作答 → 固定獎勵 ---------- */
+const REWARD = {xp: 40, coins: 30};
+function runPlan(cfg) {                          // cfg: {kind: 't10' | 'exam', title, e, qs, back}
+  const us = [...new Set(cfg.qs.map(q => q.uid))].map(id => UNITS[id]).filter(Boolean);
+  if (!cfg.qs.length) { app.innerHTML = `<a class="back" href="${cfg.back}">← 返回</a><p class="mute">目前沒有可以出的題目。</p>`; return; }
+  touchStreak(); save(); document.body.classList.add('playing');
+  app.innerHTML = `<div class="stage"><div class="hud"><a href="${cfg.back}" class="hx">✕</a><b>${esc(cfg.title)}</b><span></span></div><div id="sc"></div></div>`;
+  const box = $('#sc');
+  $('.hx', app).onclick = e => { if (!window.__fast && !confirm('確定要離開嗎？今天的進度還沒做完。')) e.preventDefault(); };
+  briefGate(box, us, {e: cfg.e, t: cfg.title + `（${cfg.qs.length} 題）`}, () =>
+    battle(box, {train: true, name: cfg.title, qs: cfg.qs, order: true, tag: true, chapters: us.map(u => u.id)}, res => planReport(cfg, us, res)));
+}
+function planReport(cfg, us, res) {
+  const p = P(), t = today(), first = cfg.kind === 't10' ? p.t10.d !== t : !p.exam.done[t];
+  if (cfg.kind === 't10') { if (first) p.t10.n++; p.t10.d = t; } else p.exam.done[t] = 1;
+  if (first) { p.xp += REWARD.xp; p.coins += REWARD.coins; }          // 固定獎勵：每天第一次完成才給
+  save(); sfx.win(); if (res.total && res.right === res.total) confetti();
+  const miss = (res.log || []).filter(l => !l.ok).map(l => l.q);
+  app.innerHTML = `<div class="quiz"><div class="panel result rvrep"><div class="big">${cfg.e}</div><h1>${esc(cfg.title)}完成！</h1>
+    <p>答對 <b>${res.right} / ${res.total}</b>　最高連擊 ${res.maxCombo}</p>
+    <p>${first ? `今日獎勵　經驗 <b>+${REWARD.xp}</b>　星塵 <b>+${REWARD.coins} ✨</b>` : '今天的獎勵已經領過了，多練一次也很棒！'}</p>
+    ${cfg.kind === 't10' ? `<p class="mute">你已經完成 <b>${p.t10.n}</b> 天的「今日 10 分鐘」。答錯的題目明天會再出現。</p>` : masteryHTML(p.exam.sel)}
+    ${miss.length ? `<h2>這次答錯的 ${miss.length} 題（明天會再複習）</h2><div class="panel"><ul class="wl">${miss.map(q => `<li>${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${missHTML(q)}<span class="sm mute">${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</span></li>`).join('')}</ul></div>` : '<p class="c">這次沒有答錯的題目 🎉</p>'}
+    <div class="row c"><a class="btn" href="${cfg.back}">完成 ✔</a><a class="btn ghost" href="#/wrong">錯題本</a></div></div></div>`;
+}
+function weakestUnit(pool) {                     // 最弱的章節：待加強／還不穩的最先；都很穩就挑答對率最低的；都沒練過就是下一站
+  const w = pool.filter(u => weak(u.id).lv >= 2).sort(weakFirst)[0];
+  return w || pool.filter(u => weak(u.id).n).sort((a, b) => weak(a.id).acc - weak(b.id).acc)[0] || nextPick() || pool[0] || null;
+}
+function todayPlan() {                           // 到期複習（最多 6 題）＋最弱章節 3 題＋新題 2 題；複習題不夠時用弱點題補，至少 8 題
+  const p = P(), t = today(), pool = SUBJECTS.flatMap(s => s.units.filter(inGrade)), taken = new Set(), qs = [];
+  const add = q => { if (q && !taken.has(q.id)) { taken.add(q.id); qs.push(q); return 1; } return 0; };
+  const due = SRS.dueIds(p.srs, t).map(id => QS[id]).filter(Boolean).slice(0, 6); due.forEach(add);
+  const wu = weakestUnit(pool), wn = 3 + Math.max(0, 3 - due.length);
+  let nWeak = 0; if (wu) for (const q of dueFirst(wu.all)) { if (nWeak >= wn) break; nWeak += add(q); }
+  const nu = nextPick() || wu, fresh = q => !p.srs[q.id] && !taken.has(q.id);
+  const lvSort = l => shuffle(l).sort((a, b) => (a.lv || 2) - (b.lv || 2));
+  let nNew = 0; for (const q of lvSort((nu ? nu.all : []).filter(fresh)).concat(lvSort(pool.flatMap(u => u.all).filter(fresh)).slice(0, 20))) { if (nNew >= 2) break; nNew += add(q); }
+  return {qs, due: due.length, weak: nWeak, fresh: nNew, wu, nu};
+}
+function runToday() {
+  const pl = todayPlan();
+  runPlan({kind: 't10', title: '今日 10 分鐘', e: '⏱', qs: pl.qs, back: '#/'});
+}
+function t10Card() {
+  const p = P(), done = p.t10.d === today(), dn = SRS.dueIds(p.srs, today()).filter(id => QS[id]).length;
+  return `<a class="cont t10${done ? ' done' : ''}" href="#/today"><span class="pl t10i"><b>${done ? '✅' : '⏱'}</b></span><span class="ct2"><small>${done ? '今天完成了！想多練可以再來一次' : '先複習、再練弱點、最後學新題'}</small><b>${done ? '今日 10 分鐘 ✔' : '開始今日 10 分鐘'}</b><small>到期複習 ${Math.min(6, dn)} 題・弱點 3 題・新題 2 題${p.t10.n ? `・已完成 ${p.t10.n} 天` : ''}</small></span><span class="go">▶</span></a>`;
+}
+
+/* ---------- 段考倒數 ---------- */
+function examPlan(ex) {                          // 從建立計畫那天排到考前一天：先每天輪一章（章多就一天數章），考前最後一天總複習
+  const range = ex.sel.map(id => UNITS[id]).filter(Boolean), t = today();
+  if (!range.length || !ex.date) return null;
+  const from = ex.from && ex.from <= t ? ex.from : t, last = SRS.addDays(ex.date, -1) >= from ? SRS.addDays(ex.date, -1) : from;
+  const n = SRS.daysBetween(from, last) + 1, m = n > 1 ? n - 1 : 0, days = [], k = m ? Math.ceil(range.length / m) : 0;
+  for (let i = 0; i < n; i++) {
+    const d = SRS.addDays(from, i), us = i < m ? (m >= range.length ? [range[i % range.length]] : range.slice(i * k, i * k + k)) : [];
+    days.push(us.length ? {d, us, all: false} : {d, us: range, all: true});
+  }
+  return {range, days, left: SRS.daysBetween(t, ex.date)};
+}
+function examToday(pl) { const t = today(); return pl.days.find(x => x.d === t) || (pl.left >= 0 ? {d: t, us: pl.range, all: true} : null); }
+function examQs(pl, day) {                       // 到期的範圍內複習題（最多 4 題）→ 今天的章節輪流出題（到期、錯題優先），共 10 題
+  const p = P(), ids = new Set(pl.range.map(u => u.id)), taken = new Set();
+  const due = SRS.dueIds(p.srs, today()).map(id => QS[id]).filter(q => q && ids.has(q.uid)).slice(0, 4); due.forEach(q => taken.add(q.id));
+  const focus = day.all ? pl.range.slice().sort(weakFirst) : day.us, lists = focus.map(u => dueFirst(u.all).filter(q => !taken.has(q.id))), qs = [...due];
+  for (let k = 0; qs.length < 10 && lists.some(l => l.length); k = (k + 1) % lists.length) if (lists[k].length) qs.push(lists[k].shift());
+  return qs;
+}
+function masteryHTML(sel) {                      // 範圍掌握度：每章的掌握度；整體＝各章最近答對率的平均（還沒練的章算 0%）
+  const ws = sel.map(id => UNITS[id]).filter(Boolean).map(u => [u, weak(u.id)]); if (!ws.length) return '';
+  const avg = Math.round(ws.reduce((a, [, w]) => a + (w.n ? w.acc : 0), 0) / ws.length * 100), ok = ws.filter(([, w]) => w.lv === 1).length, none = ws.filter(([, w]) => !w.n).length;
+  return `<h2>📊 範圍掌握度</h2><div class="mastery"><b>${avg}%</b><span>${ok} / ${ws.length} 章很穩${none ? `・${none} 章還沒練習` : ''}</span><i class="accb"><i style="width:${avg}%"></i></i></div><div class="rrs">` +
+    ws.map(([u, w]) => `<div class="rr">${planet(u)}<div class="rrt"><b>${esc(u.t)}</b><small>${esc(subj(u.sid).name)}</small><span class="rrl"><em class="wk ${w.cls}">${w.label}</em></span>${w.n ? `<small>最近 ${w.n} 次作答答對 ${pct(w)}%${w.wr ? `・錯題 ${w.wr} 題` : ''}</small>` : ''}</div></div>`).join('') + '</div>';
+}
+const WD = '日一二三四五六';
+const wday = d => { const [y, m, dd] = d.split('-').map(Number); return WD[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]; };
+function viewExam(a, b) {
+  const p = P(), ex = p.exam;
+  ex.sel = ex.sel.filter(id => UNITS[id]);
+  const pl = examPlan(ex);
+  if (a === 'edit' || !pl) return viewReview(b, true);
+  if (a === 'go') { const day = examToday(pl); if (!day) { location.hash = '#/exam'; return; }
+    return runPlan({kind: 'exam', title: day.all ? '段考總複習' : '段考複習', e: '📅', qs: examQs(pl, day), back: '#/exam'}); }
+  const t = today(), day = examToday(pl), done = !!ex.done[t];
+  app.innerHTML = `<h1>📅 段考倒數</h1>` + (pl.left < 0
+    ? `<div class="panel c"><p>考試日期（${esc(ex.date)}）已經過了，辛苦了！</p><div class="row c"><a class="btn" href="#/exam/edit">設定下一次段考</a></div></div>${masteryHTML(ex.sel)}`
+    : `<div class="panel examhd"><div class="cdn">${pl.left ? `距離段考還有 <b>${pl.left}</b> 天` : '<b>今天就是考試日，加油！</b>'}</div><small>${esc(ex.date)}（${wday(ex.date)}）・範圍 ${pl.range.length} 章</small></div>
+      <div class="panel today2"><h2>今天的 10 分鐘</h2><p>${day.all ? '🔁 總複習：整個範圍，最弱的章節先出' : '📘 ' + day.us.map(u => esc(u.t)).join('、')}</p>
+        <a class="btn wide" href="#/exam/go">${done ? '✅ 今天完成了，再練一次' : '🚀 開始今天的 10 分鐘'}</a></div>
+      <h2>每天的安排</h2><div class="panel"><ul class="plan">${pl.days.map(x => `<li class="${x.d === t ? 'cur' : x.d < t ? 'past' : ''}"><span class="pd">${md5(x.d)}（${wday(x.d)}）</span><span>${x.all ? '🔁 總複習' : x.us.map(u => esc(u.t)).join('、')}</span><span>${ex.done[x.d] ? '✅' : x.d < t ? '—' : ''}</span></li>`).join('')}<li class="${pl.left === 0 ? 'cur' : ''}"><span class="pd">${md5(ex.date)}（${wday(ex.date)}）</span><span>📝 考試日</span><span></span></li></ul></div>
+      ${masteryHTML(ex.sel)}`) +
+    `<div class="row c"><a class="btn ghost" href="#/exam/edit">✏️ 修改範圍或日期</a><button class="btn ghost danger" id="exclr">清除段考計畫</button></div>`;
+  $('#exclr').onclick = () => { if (window.__fast || confirm('確定要清除段考計畫嗎？（作答紀錄不會刪除）')) { p.exam = {sel: [], date: '', from: '', done: {}}; save(); route(); } };
 }
 
 /* ---------- 雙人對戰：能量球推擠 ---------- */
@@ -1106,6 +1254,11 @@ function viewCodex(uid) {
 }
 
 /* ---------- 我的（進度、機庫、備份） ---------- */
+function mineHTML() {                            // 「我的」頁：選錯次數最多的錯誤選項（前 5 個），附上那個選項的錯誤原因
+  const p = P(), mis = Object.keys(p.miss).filter(id => QS[id]).map(id => ({q: QS[id], t: topMiss(QS[id])})).filter(x => x.t).sort((a, b) => b.t.n - a.t.n).slice(0, 5);
+  return mis.length ? `<div class="panel"><ul class="wl">${mis.map(({q, t}) => `<li><div>${esc(q.q)}</div><div class="miss">🤔 你選了「<b>${esc(t.opt)}</b>」${t.n > 1 ? `（${t.n} 次）` : ''}<br><span class="sm">為什麼不對：${esc(t.why)}</span></div><div class="a">✔ 正確答案：${esc(q.right)}</div><a class="sm" href="#/u/${q.uid}">🪐 ${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</a></li>`).join('')}</ul></div>`
+    : '<div class="panel mute">還沒有紀錄。答錯的時候，這裡會整理出你最常掉進去的陷阱，考前看一遍就知道要注意什麼。</div>';
+}
 const SHIPS = [['🚀', 0], ['🛸', 60], ['🛰️', 120], ['✈️', 200], ['🚁', 300], ['🦄', 450], ['🐉', 700], ['🧙', 1000]];
 function viewMe() {
   const p = P();
@@ -1116,6 +1269,7 @@ function viewMe() {
   }).join('');
   app.innerHTML = heroHTML() + `<h1>我的進度</h1>
     <div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
+    <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
     <h2>🛠 機庫（用星塵換太空船）</h2><div class="panel hangar">${SHIPS.map(([e, cost]) => { const own = p.ships.includes(e);
       return `<button class="shipb ${p.ship === e ? 'on' : ''}" data-ship="${e}" data-cost="${cost}"><span>${e}</span><small>${p.ship === e ? '使用中' : own ? '點擊使用' : cost + ' ✨'}</small></button>`; }).join('')}</div>
     <h2>切換／新增使用者</h2><div class="panel row">
@@ -1142,15 +1296,16 @@ function viewMe() {
 function route() {
   RUN++; stopTimer(); document.onkeydown = null;
   const [, r, a, b] = location.hash.split('/');
-  const nav = ['s', 'u', 'play', 'mix', 'learn', 'quiz', 'sprint'].includes(r) ? 'home' : r === 'train' ? 'review' : (r || 'home');
+  const nav = ['s', 'u', 'play', 'mix', 'learn', 'quiz', 'sprint', 'today'].includes(r) ? 'home' : ['train', 'exam'].includes(r) ? 'review' : (r || 'home');
   $$('[data-nav]').forEach(n => { const on = n.dataset.nav === nav; n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
-  document.body.classList.toggle('playing', ['play', 'learn', 'quiz', 'mix', 'train'].includes(r));
+  document.body.classList.toggle('playing', ['play', 'learn', 'quiz', 'mix', 'train', 'today'].includes(r) || (r === 'exam' && a === 'go'));
   window.__repark = null;
   const wn = Object.keys(P().wrong).filter(id => QS[id]).length, wb = $('#wbadge'); if (wb) { wb.textContent = wn > 99 ? '99+' : wn; wb.hidden = !wn; }
   if (r === 's') viewSubject(a); else if (r === 'u') viewUnit(a); else if (r === 'play') play(a, b || 'all');
   else if (r === 'learn') play(a, 'all'); else if (r === 'quiz') play(a, 'b');
   else if (r === 'mix') viewMix(a); else if (r === 'sprint') viewSprint(); else if (r === 'duel') viewDuel();
   else if (r === 'review') viewReview(a); else if (r === 'train') viewTrain(decodeURIComponent(a || '').split(','));
+  else if (r === 'today') runToday(); else if (r === 'exam') viewExam(a, b);
   else if (r === 'codex') viewCodex(a); else if (r === 'wrong') viewWrong(); else if (r === 'me') viewMe(); else viewHome();
   window.scrollTo(0, 0);
 }
