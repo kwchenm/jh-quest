@@ -115,6 +115,12 @@ export function validateAll() {
         else if (seen.has(q[0])) errors.push(`${u.id} ${where}: 題目重複`);
         seen.add(q[0]); total++;
       });
+      if (u.g === 7) {                              // 七年級：每章至少 12 題，三種難度都要有
+        if (flat.length < 12) errors.push(`${u.id}: 七年級每個單元至少 12 題（目前 ${flat.length} 題）`);
+        const lv = flat.map(([q]) => q[10]);
+        if (lv.some(x => x === undefined)) errors.push(`${u.id}: 七年級的每一題都要標難度（第 11 欄）`);
+        else if ([1, 2, 3].some(x => !lv.includes(x))) errors.push(`${u.id}: 三種難度（1 暖身、2 進階、3 挑戰）都要有`);
+      }
     }
     if (!s.lessons) { errors.push(`${s.id}: manifest 沒有 lessons`); continue; }
     let les;
