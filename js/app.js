@@ -33,8 +33,8 @@ async function loadBank() {
   SUBJECTS = man.subjects.map((s, i) => {
     const units = banks[i].units.map(u => {
       const unit = {id: u.id, sid: s.id, g: u.g, s: u.s, t: u.t, k: u.k || '', qs: []};
-      u.q.forEach(raw => {
-        const q = {id: u.id + ':' + hash(raw[0]), uid: u.id, sid: s.id, q: raw[0], right: raw[1], wrongs: raw.slice(2, 5), exp: raw[5] || '', whys: raw.slice(6, 9)};
+      u.q.forEach(raw => {                                                             // raw[9]（選填）＝穩定 key：改題目文字時填入舊文字的 hash，錯題本才不會失效
+        const q = {id: u.id + ':' + (raw[9] || hash(raw[0])), uid: u.id, sid: s.id, q: raw[0], right: raw[1], wrongs: raw.slice(2, 5), exp: raw[5] || '', whys: raw.slice(6, 9)};
         QS[q.id] = q; unit.qs.push(q);
       });
       unit.cq = ((LESSONS[u.id] || {}).cards || []).filter(c => c.chk)                   // 知識碎片的快問也算進題庫（和題庫重複的不算）

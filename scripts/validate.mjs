@@ -1,10 +1,12 @@
 // 題庫與課程格式檢查：node scripts/validate.mjs
-// 題庫 data/<科目>.json 每題格式：["題目", "正確答案", "錯誤1", "錯誤2", "錯誤3", "正解說明", "錯1原因", "錯2原因", "錯3原因"]
+// 題庫 data/<科目>.json 每題格式：["題目", "正確答案", "錯誤1", "錯誤2", "錯誤3", "正解說明", "錯1原因", "錯2原因", "錯3原因", "穩定key（選填）"]
+// 第 10 欄是選填的穩定 key：改題目文字時填入「舊題目文字的 hash」，題目 ID 就不變，錯題本不會失效。
 // 課程卡的 chk 格式：["題目", "正解", "錯1", "錯2", "正解說明", "錯1原因", "錯2原因"]
 // 課程 data/lessons/<科目>.json：每個單元一份 {ic, hook, cards[], game}
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { quality, LIMIT_ALL, LIMIT_SUBJECT, SHORT_EXP } from './quality.mjs';
 
 export const DATA = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 export const readJSON = f => JSON.parse(readFileSync(join(DATA, f), 'utf8'));
@@ -14,11 +16,13 @@ const distinct = arr => new Set(arr.map(x => x.trim())).size === arr.length;
 const boldOK = s => (s.match(/\*\*/g) || []).length % 2 === 0;
 
 export function checkQuestion(q) {
-  if (!Array.isArray(q) || q.length !== 9) return '必須是 9 個欄位的陣列（題目、4 個選項、正解說明、3 個錯誤原因）';
+  if (!Array.isArray(q) || (q.length !== 9 && q.length !== 10)) return '必須是 9 或 10 個欄位的陣列（題目、4 個選項、正解說明、3 個錯誤原因、選填的穩定 key）';
   if (q.some(x => typeof x !== 'string')) return '每個欄位都必須是字串';
   if (q.slice(0, 5).some(x => !x.trim())) return '題目與選項不可空白';
   if (q.slice(5).some(x => !x.trim())) return '正解說明與每個錯誤選項的原因都不可空白';
   if (!distinct(q.slice(1, 5))) return '四個選項不可重複';
+  if (!q.slice(1, 5).includes(q[1])) return '正確答案不在選項中';
+  if (q.length === 10 && !/^[0-9A-Za-z_-]{1,32}$/.test(q[9])) return '第 10 欄（穩定 key）只能是英文字母、數字、_ 或 -';
   if (q[0].length > 300 || q.slice(1, 5).some(x => x.length > 120)) return '題目或選項過長';
   if (q.slice(5).some(x => x.length > 160)) return '說明過長';
   return null;
@@ -39,6 +43,7 @@ export function checkLesson(L) {
     if (c.chk !== undefined) {
       if (!Array.isArray(c.chk) || c.chk.length !== 7 || c.chk.some(x => !isStr(x))) errs.push(`${p}: chk 必須是 [題目, 正解, 錯1, 錯2, 正解說明, 錯1原因, 錯2原因]`);
       else if (!distinct(c.chk.slice(1, 4))) errs.push(`${p}: chk 選項重複`);
+      else if (!c.chk.slice(1, 4).includes(c.chk[1])) errs.push(`${p}: chk 正確答案不在選項中`);
     }
     if (c.chk === undefined && c.flip === undefined) errs.push(`${p}: 至少要有 chk（快問快答）或 flip`);
   });
@@ -98,11 +103,23 @@ export function validateAll() {
     }
     for (const uid of unitIds) if (!les[uid]) errors.push(`${uid}: 缺少互動課程`);
   }
-  return { errors, total, units: ids.size, lessons };
+  const warnings = [], info = [];
+  if (!errors.length) {
+    const r = quality();
+    r.dupIds.forEach(([a, b]) => errors.push(`題目 ID 重複：${a.id}（${a.uid} 與 ${b.uid}）`));
+    const pc = x => (x * 100).toFixed(1) + '%';
+    if (r.ratio >= LIMIT_ALL) warnings.push(`正確答案是最長選項的題目占 ${pc(r.ratio)}（${r.longest.length}/${r.n}），應低於 ${pc(LIMIT_ALL)}`);
+    r.bySubject.filter(x => x.ratio >= LIMIT_SUBJECT).forEach(x => warnings.push(`${x.name}：正確答案是最長選項占 ${pc(x.ratio)}（${x.long}/${x.n}），應低於 ${pc(LIMIT_SUBJECT)}`));
+    if (r.shortExp.length) warnings.push(`正解說明少於 ${SHORT_EXP} 字：${r.shortExp.length} 題（node scripts/quality.mjs --all 可列出）`);
+    info.push(`最長選項是正解 ${pc(r.ratio)}；快問與題庫題重複 ${r.overlap.length}/${r.chk.length} 題（遊戲會自動去掉）`);
+  }
+  return { errors, warnings, info, total, units: ids.size, lessons };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { errors, total, units, lessons } = validateAll();
+  const { errors, warnings, info, total, units, lessons } = validateAll();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
+  warnings.forEach(w => console.warn('警告：' + w));
+  info.forEach(w => console.log('資訊：' + w));
   console.log(`OK：${units} 個單元、${lessons} 份互動課程、${total} 題，格式全部正確。`);
 }
