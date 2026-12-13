@@ -32,9 +32,11 @@ async function loadBank() {
   lessons.forEach(l => Object.assign(LESSONS, l.lessons || {}));
   SUBJECTS = man.subjects.map((s, i) => {
     const units = banks[i].units.map(u => {
-      const unit = {id: u.id, sid: s.id, g: u.g, s: u.s, t: u.t, k: u.k || '', qs: []};
-      u.q.forEach(raw => {                                                             // raw[9]（選填）＝穩定 key：改題目文字時填入舊文字的 hash，錯題本才不會失效
-        const q = {id: u.id + ':' + (raw[9] || hash(raw[0])), uid: u.id, sid: s.id, q: raw[0], right: raw[1], wrongs: raw.slice(2, 5), exp: raw[5] || '', whys: raw.slice(6, 9)};
+      const unit = {id: u.id, sid: s.id, g: u.g, s: u.s, t: u.t, k: u.k || '', ref: u.ref || null, qs: []};
+      const flat = u.q.flatMap(it => Array.isArray(it) ? [[it, null]] : it.qs.map(r => [r, it]));   // 題組 {type:'set', passage, fig, qs} 攤平成一題一題
+      flat.forEach(([raw, st]) => {                                                             // raw[9]（選填）＝穩定 key：改題目文字時填入舊文字的 hash，錯題本才不會失效
+        const q = {id: u.id + ':' + (raw[9] || hash(raw[0])), uid: u.id, sid: s.id, q: raw[0], right: raw[1], wrongs: raw.slice(2, 5), exp: raw[5] || '', whys: raw.slice(6, 9), lv: raw[10] || 0};   // lv：難度 1 暖身、2 進階、3 挑戰（選填）
+        if (st) q.set = {id: u.id + '~' + hash(st.passage), t: st.title || '', p: st.passage, fig: st.fig || '', src: st.src || ''};
         QS[q.id] = q; unit.qs.push(q);
       });
       unit.cq = ((LESSONS[u.id] || {}).cards || []).filter(c => c.chk)                   // 知識碎片的快問也算進題庫（和題庫重複的不算）
@@ -61,7 +63,7 @@ function P() {
     Object.keys(p.stars || {}).forEach(u => { if (p.stars[u] > 0) p.core[u] = {b: 1}; });
     Object.keys(p.learned || {}).forEach(u => { (p.core[u] = p.core[u] || {}).e = 1; });
   }
-  ['wrong', 'best', 'at', 'ust'].forEach(k => { p[k] = p[k] || {}; });
+  ['wrong', 'best', 'at', 'ust', 'bq'].forEach(k => { p[k] = p[k] || {}; });   // bq：每章 Boss 戰最近出過的題目（新的在前）
   p.rv = p.rv || {sel: [], n: 10, note: true};            // 章節複習：選了哪些章節、題數、要不要先複習重點
   p.coins = p.coins || 0; p.ship = p.ship || '🚀'; p.ships = p.ships || ['🚀']; p.daily = p.daily || {d: ''};
   return p;
@@ -402,6 +404,14 @@ function stepLab(box, x, done) {
 
 /* ---------- 作答共用：先選、再按「確定作答」，公布後每個選項都寫出對錯原因 ---------- */
 const chkQ = c => ({q: c.chk[0], right: c.chk[1], wrongs: c.chk.slice(2, 4), exp: c.chk[4] || '', whys: c.chk.slice(5, 7)});
+const LV = ['', '暖身', '進階', '挑戰'];
+const setHTML = (q, fold) => { if (!q.set) return ''; const t = q.set;      // 題組的文章／圖表（fig 是題庫裡自己寫的 SVG 或表格）
+  const body = `${t.t ? `<b>${esc(t.t)}</b>` : ''}<div class="pst">${esc(t.p)}</div>${t.fig ? `<div class="pfig">${t.fig}</div>` : ''}${t.src ? `<small class="mute">${esc(t.src)}</small>` : ''}`;
+  return fold ? `<details class="psg"><summary>📄 題組的文章／圖表</summary>${body}</details>` : `<div class="psg"><div class="pslab">📄 題組：先讀下面的內容再作答</div>${body}</div>`; };
+const metaHTML = q => q.lv ? `<div class="qmeta"><span class="lvt lv${q.lv}">${'★'.repeat(q.lv)} ${LV[q.lv]}</span></div>` : '';
+const refHTML = q => { const r = (UNITS[q.uid] || {}).ref; if (!r) return '';
+  const t = Object.keys(r).filter(k => k !== 'est').map(k => `${esc(k)} ${esc(r[k])}`).join('；');
+  return t ? `<div class="ref">📖 課本在哪裡：${t}${r.est ? '<small>（估計，待對照課本確認）</small>' : ''}</div>` : ''; };
 const whyOf = (q, o) => o === q.right ? q.exp || '' : (q.whys || [])[q.wrongs.indexOf(o)] || '';
 const optsHTML = (opts, keys = 'ABCD') => `<div class="opts">${opts.map((o, i) => `<button class="opt" data-i="${i}" aria-pressed="false"><span class="k">${keys[i]}</span><span class="ot">${esc(o)}</span></button>`).join('')}</div>`;
 const CONFIRM = '<div class="row c cfrow"><button class="btn" id="cf" disabled>先選一個答案</button></div>';
@@ -498,7 +508,7 @@ function stepQuick(box, x, done, c) {            // 關鍵字太少的卡片：�
     const ok = opts[pick] === q.right, rq = x.u.all.find(o => sameQ(o, q)); revealOpts(box, q, opts, pick); ok ? sfx.ok() : sfx.no();
     if (rq) record(rq, ok);                        // 答錯也會記進錯題本
     $('#qf', box).innerHTML = note(ok ? '<b class="ok">✔ 答對了！</b>每個選項為什麼對、為什麼錯，都寫在選項下面。'
-      : `<b class="no">✘ 答錯了</b>　正確答案是「<b>${esc(q.right)}</b>」。看看選項下面的說明，弄懂為什麼。`, ok);
+      : `<b class="no">✘ 答錯了</b>　正確答案是「<b>${esc(q.right)}</b>」。看看選項下面的說明，弄懂為什麼。`, ok) + refHTML({uid: x.u.id});
     nextBtn($('#qf', box), '收進圖鑑 →', !ok, () => { earn(x, 8, ok ? 6 : 3); done(); });
   };
 }
@@ -769,7 +779,7 @@ function battle(box, cfg, done) {
     const q = queue.shift(), tf = !cfg.timer && q.wrongs.length >= 2 && Math.random() < 0.3; st.asked++;
     cur = {q, tf, pick: null}; locked = false;
     const u = cfg.tag && q.uid && UNITS[q.uid];
-    let h = `<div class="qbox">${u ? `<span class="qtag">${esc(subj(q.sid).name)}・${esc(u.t)}</span>\n` : ''}${esc(q.q)}</div>`;
+    let h = setHTML(q) + metaHTML(q) + `<div class="qbox">${u ? `<span class="qtag">${esc(subj(q.sid).name)}・${esc(u.t)}</span>\n` : ''}${esc(q.q)}</div>`;
     if (tf) { cur.cand = Math.random() < 0.5 ? q.right : shuffle(q.wrongs)[0];
       h += `<div class="tfc">👉 ${esc(cur.cand)}</div><p class="mute sm c">判斷：這個答案對嗎？</p><div class="tfb"><button class="opt tf" data-tf="1" aria-pressed="false">⭕ 對</button><button class="opt tf" data-tf="0" aria-pressed="false">❌ 不對</button></div>`; }
     else { cur.opts = shuffle([q.right, ...q.wrongs]); h += optsHTML(cur.opts); }
@@ -790,6 +800,7 @@ function battle(box, cfg, done) {
       const i = +b.dataset.i; ok = cur.opts[i] === q.right; revealOpts(Q('#qa'), q, cur.opts, i);
       why = `<br><span class="sm">${ok ? '' : `正確答案是「<b>${esc(q.right)}</b>」。`}每個選項為什麼對、為什麼錯，都寫在選項下面。</span>`;
     }
+    why += refHTML(q);
     if (q.id) record(q, ok);
     st.log.push({q, ok});
     const ch = TR && CH.find(c => c.uid === q.uid); if (ch && ok) ch.r++;
@@ -841,9 +852,20 @@ const sameQ = (a, b) => {                        // 兩題是不是在問同一�
   return n / ((A.size + B.size - n) || 1) >= 0.25;
 };
 function stepBoss(box, x, done) {
-  const boss = bossOf(x.u.id), seen = x.seen || [], fresh = [], again = [];
-  x.u.all.forEach(q => (seen.some(o => sameQ(o, q)) ? again : fresh).push(q));     // 題庫＋知識碎片的快問（已去除重複）
-  battle(box, {name: boss.n, e: boss.e, qs: [...shuffle(fresh), ...shuffle(again)], order: true, n: 8, hearts: 3}, res => {
+  const boss = bossOf(x.u.id), seen = x.seen || [], p = P(), hist = p.bq[x.u.id] || [];
+  const age = q => { const i = hist.indexOf(q.id); return i < 0 ? 1e9 : i; };       // 越久沒在 Boss 戰出現越優先：整章題目輪過一遍才會重複
+  const rank = shuffle(x.u.all).map(q => ({q, a: age(q), s: seen.some(o => sameQ(o, q)) ? 1 : 0}))   // 題庫＋知識碎片的快問（已去除重複）
+    .sort((a, b) => b.a - a.a || a.s - b.s).map(o => o.q);
+  const grp = new Map();                                                          // 同一題組的題目排在一起（依最久沒出的那題決定順序）
+  rank.forEach(q => { const k = q.set ? q.set.id : q.id; if (!grp.has(k)) grp.set(k, []); grp.get(k).push(q); });
+  const gs = [...grp.values()], first = [];
+  while (gs.length && first.flat().length < 8) first.push(gs.shift());           // 全對時會問到的 8 題：只在這幾題裡由暖身排到挑戰
+  const lvOf = g => Math.min(...g.map(q => q.lv || 2));
+  const byLv = (a, b) => (a.lv || 2) - (b.lv || 2);                                 // 題組裡的小題也由淺到深
+  const qs = [...first.sort((a, b) => lvOf(a) - lvOf(b)).flatMap(g => g.sort(byLv)), ...gs.flat()];   // 其餘的題目（答錯時才會用到）照「最久沒出」的順序接在後面
+  battle(box, {name: boss.n, e: boss.e, qs, order: true, n: 8, hearts: 3}, res => {
+    const asked = res.log.map(l => l.q.id).filter(Boolean);
+    p.bq[x.u.id] = [...asked, ...hist.filter(id => !asked.includes(id))].slice(0, 60); save();
     if (res.win) { earn(x, 20 + res.right * 3, 20 + res.hearts * 10); bump('boss'); }
     done(res);
   });
@@ -892,7 +914,7 @@ function viewSprint() {
   app.innerHTML = heroHTML() + `<h1>⏱ 迷霧突襲</h1><p class="mute">60 秒內，迷霧怪一隻接一隻衝過來！選好答案按「確定」，答對就能擊退一隻。每題只出現一次，都會說明對錯原因，看說明的時候計時會暫停。（個人最佳：${p.best['sprint' + DB.grade] || 0} 隻）</p>` +
     gradeChips() + pickerHTML() + `<button class="btn" id="go">開始突襲 🚀</button>`;
   const pool = bindPicker();
-  $('#go').onclick = () => { const qs = pool(); if (!qs.length) return toast('先選至少一個科目');
+  $('#go').onclick = () => { const qs = pool().filter(q => !q.set); if (!qs.length) return toast('先選至少一個科目');
     arena({title: '迷霧突襲', back: '#/sprint', name: '迷霧怪群', e: '👾', timer: 60, tag: true, n: 999, qs}); };
 }
 function viewWrong() {
@@ -904,7 +926,7 @@ function viewWrong() {
     (list.length ? `<div class="row"><button class="btn" id="redo">👻 錯題復仇戰（${list.length} 題）</button></div>` : '<div class="panel">目前沒有錯題，太厲害了！🎉</div>') +
     Object.keys(by).map(sid => { const s = subj(sid);
       return `<h2>${s.icon} ${esc(s.name)}（${by[sid].length}）</h2><div class="panel"><ul class="wl">` + by[sid].map(q =>
-        `<li><div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${(q.whys || []).some(Boolean) ? `<details class="sm why2"><summary>其他選項為什麼錯？</summary><ul>${q.wrongs.map((w, i) => `<li>✘ <b>${esc(w)}</b>：${esc(q.whys[i] || '')}</li>`).join('')}</ul></details>` : ''}<a class="sm" href="#/u/${q.uid}">🪐 回到「${esc(UNITS[q.uid].t)}」</a></li>`).join('') + '</ul></div>';
+        `<li>${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${(q.whys || []).some(Boolean) ? `<details class="sm why2"><summary>其他選項為什麼錯？</summary><ul>${q.wrongs.map((w, i) => `<li>✘ <b>${esc(w)}</b>：${esc(q.whys[i] || '')}</li>`).join('')}</ul></details>` : ''}<a class="sm" href="#/u/${q.uid}">🪐 回到「${esc(UNITS[q.uid].t)}」</a></li>`).join('') + '</ul></div>';
     }).join('');
   if (list.length) $('#redo').onclick = () => arena({title: '錯題復仇戰', back: '#/wrong', name: '迷霧殘黨', e: '👻', qs: list, n: Math.min(10, list.length), hearts: 3, tag: true});
 }
@@ -1001,7 +1023,7 @@ function trainReport(us, res, gain, back, before) {
     <div class="big">${all ? '🏆' : '🎯'}</div><h1>${all ? '全部答對，太厲害了！' : '特訓完成！'}</h1>
     <p>答對 <b>${res.right} / ${res.total}</b>　最高連擊 ${res.maxCombo}</p><p>本次獲得　經驗 <b>+${gain.xp}</b>　星塵 <b>+${gain.coins} ✨</b></p>
     <h2>各章節的變化</h2><div class="rrs">${rows}</div>
-    ${miss.length ? `<h2>這次答錯的 ${miss.length} 題（已經記進錯題本）</h2><div class="panel"><ul class="wl">${miss.map(q => `<li><div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}<span class="sm mute">${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</span></li>`).join('')}</ul></div>` : '<p class="c">這次沒有答錯的題目 🎉</p>'}
+    ${miss.length ? `<h2>這次答錯的 ${miss.length} 題（已經記進錯題本）</h2><div class="panel"><ul class="wl">${miss.map(q => `<li>${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}<span class="sm mute">${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</span></li>`).join('')}</ul></div>` : '<p class="c">這次沒有答錯的題目 🎉</p>'}
     <div class="row c"><button class="btn" id="again">再特訓一次</button>${miss.length ? `<button class="btn ghost" id="redo">👻 只練這次答錯的 ${miss.length} 題</button>` : ''}<a class="btn ghost" href="${back}">回章節複習</a></div></div></div>`;
   $('#again').onclick = () => viewTrain(us.map(u => u.id));
   const rd = $('#redo'); if (rd) rd.onclick = () => { const v = us.filter(u => miss.some(q => q.uid === u.id)), b = {}; v.forEach(u => { b[u.id] = weak(u.id); }); runTrain(v, shuffle(miss), false, b); };
@@ -1012,7 +1034,7 @@ function viewDuel() {
   app.innerHTML = `<h1>⚔️ 雙人對戰</h1><p class="mute">兩個人用同一台裝置，兩邊看到同一題。先點選答案，再按自己那邊的「確定」。<b>先答對的人</b>把能量球推向對手。<b>每題每人只能答一次</b>：答錯就失去這題的作答權，並看到為什麼錯；每題結束後，兩邊都會看到每個選項的說明。把球推到對方底線就贏了！<br>鍵盤：左邊玩家用 1 2 3 4 選、5 確定；右邊玩家用 7 8 9 0 選、－ 確定；Enter 進入下一題。手機請面對面坐。</p>` +
     gradeChips() + pickerHTML() + `<button class="btn" id="go">開始對戰 ⚔️</button>`;
   const pool = bindPicker();
-  $('#go').onclick = () => { const qs = pool(); if (!qs.length) return toast('先選至少一個科目'); duel(qs); };
+  $('#go').onclick = () => { const qs = pool().filter(q => !q.set); if (!qs.length) return toast('先選至少一個科目'); duel(qs); };
 }
 function duel(qs) {
   const GOAL = 5, list = shuffle(qs), KEYS = ['1234', '7890'], OKK = ['5', '-'];
