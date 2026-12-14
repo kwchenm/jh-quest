@@ -599,3 +599,33 @@ details.chf[open] summary{border-color:var(--acc)}
 .mastery .accb{flex-basis:100%; max-width:none; height:10px}
 .mastery .accb i{background:var(--acc)}
 .fld input[type=date]{background:var(--card2); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; color-scheme:dark}
+
+/* ---------- 提示詞 4：精熟、稱號、護盾、獎勵兌換、防挫折 ---------- */
+.pl .halo{display:none}
+.pl.gold .halo{display:block; inset:-6px; border-radius:50%; border:3px solid #ffd166; box-shadow:0 0 16px #ffd166, inset 0 0 12px #ffd16666; z-index:4; animation:gold 2.4s ease-in-out infinite alternate}
+@keyframes gold{from{box-shadow:0 0 8px #ffd16699, inset 0 0 6px #ffd16644}to{box-shadow:0 0 20px #ffd166, inset 0 0 14px #ffd16688}}
+.rr .pl.gold .halo,.chrow .pl.gold .halo,.bfu h3 .pl.gold .halo{inset:-4px; border-width:2px}
+.goldtag{display:inline-block; padding:2px 9px; border-radius:999px; background:linear-gradient(135deg,#ffd166,#f59e0b); color:#3b2a00; font-size:.8rem; font-weight:700}
+.hero .ttl{display:inline-block; margin-left:6px; padding:1px 9px; border-radius:999px; font-size:.78rem; font-weight:700; color:#3b2a00; background:linear-gradient(135deg,#ffd166,#f59e0b)}
+.mtabs{margin:6px 0}
+.shieldrow{display:flex; align-items:center; gap:14px; flex-wrap:wrap} .shn{font-size:1.6rem; font-weight:700}
+.ttlbig{font-size:1.5rem; font-weight:800; color:#ffd166; margin-bottom:4px}
+.ttls{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px}
+.ttlc{display:grid; padding:6px 10px; border-radius:12px; background:var(--card2); border:1px solid var(--line); color:var(--mute); font-size:.88rem} .ttlc small{font-size:.72rem}
+.ttlc.on{color:var(--txt); border-color:#ffd166}
+.bdgs{display:flex; flex-wrap:wrap; gap:8px}
+.bdg{display:grid; justify-items:center; width:84px; padding:8px 4px; border-radius:12px; background:var(--card2); border:1px solid var(--line); opacity:.55; text-align:center}
+.bdg i{font-style:normal; font-size:1.6rem} .bdg small{font-size:.72rem; color:var(--mute)} .bdg.on{opacity:1; border-color:#ffd166}
+.gcards{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px}
+.gcard{position:relative; padding:12px; border-radius:14px; background:var(--card2); border:2px solid var(--line); text-align:center; margin:8px 0}
+.gcard .gct{font-size:.78rem; font-weight:700} .gcard .gci{font-size:2rem; margin:2px 0} .gcard b{display:block} .gcard p{font-size:.85rem; margin:6px 0; text-align:left} .gcard small{color:var(--mute); font-size:.72rem}
+.gcard.common{border-color:#9ca3af} .gcard.rare{border-color:#60a5fa; box-shadow:0 0 12px #60a5fa55}
+.gcard.epic{border-color:#c084fc; box-shadow:0 0 14px #c084fc66} .gcard.legend{border-color:#ffd166; box-shadow:0 0 18px #ffd166aa; background:linear-gradient(160deg,#3a2f12,var(--card2))}
+.hint{margin-top:8px; padding:10px 12px; border-radius:12px; background:#1e2a55; border:1px dashed #6b7bd6; font-size:.92rem}
+.trend{margin-top:6px; font-size:.88rem; color:#9be7b0}
+.ovbox.wide{max-width:560px; text-align:left; max-height:88vh; overflow:auto}
+.rwl{list-style:none; padding:0; margin:8px 0; display:grid; gap:6px}
+.rwl li{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border-radius:12px; background:var(--card2)}
+.rwl li small{display:block; color:var(--mute)} .rwl.log li{font-size:.88rem}
+.rpar{margin-top:10px} .rpar summary{cursor:pointer; font-weight:700}
+.dadbox{margin:12px 0}

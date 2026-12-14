@@ -7,12 +7,12 @@
 - localStorage 鍵是 `'jhq-v1'`（`js/app.js` 的 `KEY`），**不可更改**。
 - 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen}`。
   - `last`：上次進入的科目。`mute`：音效開關。`seen`：看過登艦引導。
-- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq, srs, miss, t10, exam`。
+- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq, srs, miss, t10, exam, shields, maxStreak, rewards, mast, hist`。
   - `core`：{單元 id: {e, g, b}}，三個能量核心。
   - `wrong`：{題目 id: 剩幾次答對才消失}，就是錯題本。
   - `best`：{'sprint' + 年級: 迷霧突襲最佳紀錄}。
   - `at`：{科目 id: 單元 id}，太空船停在哪顆星球。
-  - `daily`：{d, boss, game, right, got}，每日任務。
+  - `daily`：{d, t10, rev, lit, got, dadWin…}，每日任務（每天重設）。`got` 記哪些任務領過（`got.all`＝三項全完成、護盾已送）；舊版的 `boss / game / right` 計數只留在當天，不再用來發獎。任務清單在 `app.js` 的 `QUESTS`。
   - `ust`：{單元 id: {n, r, h}}，章節作答紀錄：`n` 是總作答次數，`r` 是總答對次數，`h` 是最近 20 次對錯（`'1'` 代表對、`'0'` 代表錯的字串）。
   - `rv`：{sel, n, note}，章節複習的選擇、題數、要不要先複習重點。
   - `bq`：{單元 id: [題目 id, …]}，最近 Boss 戰出過的題目（最新的在前，最多 60 個），用來輪換題目。
@@ -20,6 +20,10 @@
   - `miss`：{題目 id: [選錯誤選項 1、2、3 的次數]}，迷思分析用。索引對應題目的錯誤選項欄位，所以**調換錯誤選項的順序會讓統計對不上**。
   - `t10`：{d, n}，今日 10 分鐘最後完成的日期、總共完成幾天。
   - `exam`：{sel, date, from, done}，段考倒數的章節範圍、考試日期、計畫開始日、{日期: 1} 哪幾天做完。
+  - `shields`：連續天數護盾數量（0～3）。`maxStreak`：歷史最長連續天數（徽章用，由 `streak` 推算）。
+  - `rewards`：{list: [{id, name, cost}], log: [{d, name, cost}], pin}，家長自訂的真實獎勵、兌換紀錄、家長密碼（`hash('jhq' + 數字)`，只是擋小朋友亂按，**不是加密，也不要當成安全機制**）。
+  - `mast`：{單元 id: 精熟日期}，精熟過的章節（圖鑑卡、稱號、金色光環）；只增不減。精熟條件在 `mastered()`（`weak(uid).lv === 1` 且最近 ≥ 10 次作答）。舊存檔第一次載入時，已經很穩的章節會靜靜地補記，不跳通知。
+  - `hist`：{單元 id: {日期: [作答數, 答對數]}}，最近 21 天，算「這章比上週進步 X%」。
   - 更舊的存檔還有 `stars`、`learned`，`P()` 會把它們轉成 `core`，但不刪除。
 - **新欄位只能新增**，並在 `P()` 裡補預設值或做遷移；不可更改或刪除舊欄位，也不可改變舊欄位的意思。
 - 存檔裡會存「單元 id」（例如 `ma7a1`，在 `core`、`ust`、`rv.sel`、`at`、`exam.sel`）和「題目 id」（在 `wrong`、`srs`、`miss`、`bq`），兩者都不能任意改名。
@@ -37,9 +41,10 @@
 node scripts/validate.mjs
 node scripts/test-labs.mjs
 node scripts/test-srs.mjs
+node scripts/test-habit.mjs
 ```
 
-- 部署流程也會先跑這三支，失敗就不會上線。
+- 部署流程也會先跑這四支，失敗就不會上線。
 - 新增資料欄位（`data/` 裡的 JSON）時，要同步更新 `scripts/validate.mjs` 與 `README.md`。
 - 改到遊戲流程時，建議再跑自動試玩。先用 `python -m http.server 5173` 開本機伺服器，然後在瀏覽器主控台執行：
   ```js

@@ -16,7 +16,7 @@ const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 
 const today = () => new Date().toLocaleDateString('sv');
 const CN = {7: '七', 8: '八', 9: '九'};
 const GRADES = [[0, '全部年級'], [7, '七年級'], [8, '八年級'], [9, '九年級']];
-const LABS = window.LABS || {}, SRS = window.SRS;
+const LABS = window.LABS || {}, SRS = window.SRS, HABIT = window.HABIT;
 let RUN = 0;                                             // 換頁時遞增，讓上一頁的計時器失效
 const tm = ms => window.__fast ? Math.min(ms, 25) : ms;   // 自動測試時加速
 const later = (fn, ms) => { const my = RUN; setTimeout(() => { if (my === RUN) fn(); }, tm(ms)); };
@@ -70,29 +70,41 @@ function P() {
   p.miss = p.miss || {};                                  // miss：{題目 id: [選錯誤選項 1、2、3 的次數]}
   p.t10 = p.t10 || {d: '', n: 0};                         // t10：今日 10 分鐘（最後完成的日期、總共完成幾天）
   p.exam = p.exam || {sel: [], date: '', from: '', done: {}};   // exam：段考倒數（章節範圍、考試日期、計畫開始日、哪幾天做完）
+  p.shields = p.shields || 0;                             // shields：連續天數護盾（漏一天時自動使用）
+  p.maxStreak = Math.max(p.maxStreak || 0, p.streak || 0);   // maxStreak：歷史最長連續天數（徽章用）
+  p.rewards = p.rewards || {list: [], log: [], pin: ''};  // rewards：家長自訂的真實獎勵 list、兌換紀錄 log、家長密碼 pin（hash）
+  p.mast = p.mast || {};                                  // mast：{單元 id: 精熟日期}，精熟過的章節（圖鑑卡、稱號、金色光環）
+  p.hist = p.hist || {};                                  // hist：{單元 id: {日期: [作答數, 答對數]}}，最近 21 天，算「比上週進步」
   return p;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} };
 const level = xp => Math.floor(Math.sqrt(xp / 50)) + 1;
 const levelFloor = lv => (lv - 1) * (lv - 1) * 50;
 const stars = uid => { const c = P().core[uid] || {}; return (c.e ? 1 : 0) + (c.g ? 1 : 0) + (c.b ? 1 : 0); };
-function setCore(uid, k) { const c = P().core[uid] = P().core[uid] || {}; const first = !c[k]; c[k] = 1; save(); return first; }
-function touchStreak() {
+function setCore(uid, k) { const c = P().core[uid] = P().core[uid] || {}; const first = !c[k]; c[k] = 1; save(); if (first && stars(uid) === 3) bump('lit'); return first; }
+function touchStreak() {                         // 今天第一次練習：連續天數 +1；漏掉的日子有護盾就扣護盾保住（規則在 js/habit.js）
   const p = P(), t = today();
   if (p.lastDay === t) return;
-  const y = new Date(Date.now() - 864e5).toLocaleDateString('sv');
-  p.streak = p.lastDay === y ? p.streak + 1 : 1; p.lastDay = t;
+  const r = HABIT.streak({last: p.lastDay, streak: p.streak, shields: p.shields}, t);
+  p.streak = r.streak; p.shields = r.shields; p.lastDay = t; p.maxStreak = Math.max(p.maxStreak, p.streak);
+  if (r.used) later(() => toast(`🛡️ 護盾保住了你的連續 ${p.streak - 1} 天！用掉 ${r.used} 個，還剩 ${r.shields} 個`), 600);
+  else if (r.reset) later(() => toast('連續天數重新開始，今天是第 1 天，一起加油！'), 600);
 }
 function tally(uid, ok) {                        // 每一章最近 20 次作答的對錯，用來找出比較弱的章節
   if (!uid || !UNITS[uid]) return;
   const p = P(), t = p.ust[uid] = p.ust[uid] || {n: 0, r: 0, h: ''};
-  t.n++; if (ok) t.r++; t.h = (t.h + (ok ? 1 : 0)).slice(-20); save();
+  t.n++; if (ok) t.r++; t.h = (t.h + (ok ? 1 : 0)).slice(-20);
+  const hh = p.hist[uid] = p.hist[uid] || {}, d = hh[today()] = hh[today()] || [0, 0]; d[0]++; if (ok) d[1]++;
+  Object.keys(hh).forEach(k => { if (SRS.daysBetween(k, today()) > 20) delete hh[k]; });   // 只留最近 21 天
+  save(); checkMast(uid);
 }
 function record(q, ok, pick) {                   // pick：選到的選項文字（答錯時用來記錄迷思）
   const p = P(); p.done++; if (ok) p.right++;
+  const wasDue = SRS.isDue(p.srs[q.id], today());   // 這題是不是到期的複習題（每日任務「複習到期錯題」用）
   if (!ok) p.wrong[q.id] = 2;
   else if (p.wrong[q.id]) { if (--p.wrong[q.id] <= 0) delete p.wrong[q.id]; }
   SRS.review(p.srs, q.id, ok, today());
+  if (ok && wasDue) bump('rev');
   const wi = !ok && pick != null ? (q.wrongs || []).indexOf(pick) : -1;
   if (wi >= 0) { const m = p.miss[q.id] = p.miss[q.id] || [0, 0, 0]; m[wi] = (m[wi] || 0) + 1; }
   tally(q.uid, ok);
@@ -105,16 +117,38 @@ function weak(uid) {                             // 章節掌握度：lv 3 待�
   return {n, r, acc, wr, lv, cls: WK[lv][0], label: lv || !n ? WK[lv][1] : '⚪ 練習還太少'};
 }
 const pct = w => Math.round(w.acc * 100);
+/* 精熟：這章「很穩」（lv 1：最近答對率 ≥ 80% 且沒有錯題）而且最近至少作答 10 次。精熟過的章節記在 p.mast，之後掌握度掉下來也保留圖鑑卡和稱號 */
+const mastered = uid => { const w = weak(uid); return w.lv === 1 && w.n >= 10; };
+const isGold = uid => !!P().mast[uid];
+const mastCount = () => Object.keys(P().mast).filter(id => UNITS[id]).length;
+function checkMast(uid, quiet) {
+  const p = P(); if (!UNITS[uid] || p.mast[uid] || !mastered(uid)) return false;
+  p.mast[uid] = today(); save();
+  if (!quiet) { bump('lit'); const t = HABIT.titleOf(mastCount()); later(() => toast(`🏅 精熟「${UNITS[uid].t}」！解鎖一張${cardOf(uid).r[1]}圖鑑卡` + (t.n && t.n === mastCount() ? `・新稱號「${t.name}」` : '')), 800); }
+  return true;
+}
+const syncMast = () => { Object.keys(UNITS).forEach(id => checkMast(id, true)); };   // 舊存檔已經很穩的章節：直接補記，不跳通知
+function cardOf(uid) {                           // 圖鑑卡：一句重點（取課程的重點回顧，太長就取第一張知識卡的第一句）＋稀有度（由章節 id 算出，固定不變）
+  const u = UNITS[uid], L = LESSONS[uid] || {}, rc = L.game && L.game.recap, c = (L.cards || [])[0];
+  return {u, line: rc && rc.length <= 70 ? rc : c ? firstLine(c.b) : u.k, r: HABIT.rarityOf(parseInt(hash(uid + 'r'), 36) % 100)};
+}
+const cardHTML = uid => { const c = cardOf(uid), L = LESSONS[uid] || {};
+  return `<div class="gcard ${c.r[0]}"><div class="gct">${c.r[2]} ${c.r[1]}</div><div class="gci">${L.ic || subj(c.u.sid).icon}</div><b>${esc(c.u.t)}</b><p>${md(c.line)}</p><small>${esc(subj(c.u.sid).name)}・精熟於 ${md5(P().mast[uid] || today())}</small></div>`; };
 function earn(x, xp, coins = 0) {
   const p = P(); p.xp += xp; p.coins += coins;
   if (x) { x.gain.xp += xp; x.gain.coins += coins; }
   save(); toast('+' + xp + ' 經驗' + (coins ? '　+' + coins + ' ✨' : ''));
 }
-const QUESTS = [['boss', '打敗 1 隻迷霧獸', 1], ['game', '完成 2 個實驗或試煉', 2], ['right', '在戰鬥中答對 10 題', 10]];
-function daily() { const p = P(); if (p.daily.d !== today()) p.daily = {d: today(), boss: 0, game: 0, right: 0, got: {}}; return p.daily; }
+/* 每日任務獎勵「學會」：完成今日 10 分鐘（或段考當天的 10 分鐘）、答對 5 題到期的複習題、點亮或精熟 1 個章節。每項 +30 ✨，三項全完成再送 1 個護盾 */
+const QUESTS = [['t10', '完成今日 10 分鐘', 1], ['rev', '複習 5 題到期錯題', 5], ['lit', '點亮或精熟 1 個新章節', 1]];
+function daily() { const p = P(); if (p.daily.d !== today()) p.daily = {d: today(), t10: 0, rev: 0, lit: 0, got: {}}; return p.daily; }
 function bump(k, n = 1) {
-  const d = daily(); d[k] = (d[k] || 0) + n;
-  QUESTS.forEach(([q, name, need]) => { if (q === k && d[k] >= need && !d.got[q]) { d.got[q] = 1; P().coins += 30; later(() => toast('🎁 每日任務完成：' + name + '　+30 ✨'), 1000); } });
+  const d = daily(), p = P(); d[k] = (d[k] || 0) + n;
+  QUESTS.forEach(([q, name, need]) => { if (q === k && d[k] >= need && !d.got[q]) { d.got[q] = 1; p.coins += 30; later(() => toast('🎁 每日任務完成：' + name + '　+30 ✨'), 1000); } });
+  if (QUESTS.every(([q]) => d.got[q]) && !d.got.all) {
+    d.got.all = 1;
+    if (p.shields < HABIT.MAX_SHIELDS) { p.shields++; later(() => toast('🛡️ 今天三項任務全完成！送你 1 個連續天數護盾'), 1800); }
+  }
   save();
 }
 
@@ -164,15 +198,16 @@ const inGrade = u => !DB.grade || u.g === DB.grade;
 const say = (s, text) => `<div class="say"><div class="mas">${s.mascot}</div><div class="bub"><small>${esc(s.guide)}</small>${md(text)}</div></div>`;
 const starRow = n => `<span>${'★'.repeat(n)}</span><span class="off">${'★'.repeat(3 - n)}</span>`;
 const planet = (u, big) => { const s = subj(u.sid), L = LESSONS[u.id];
-  return `<span class="pl p${stars(u.id)}${big ? ' big' : ''}" style="--c:${s.color}"><i class="ring"></i><b>${L && L.ic ? L.ic : s.icon}</b><i class="fog"></i><i class="moon">🌙</i><i class="flag">🚩</i></span>`; };
+  return `<span class="pl p${stars(u.id)}${isGold(u.id) ? ' gold' : ''}${big ? ' big' : ''}" style="--c:${s.color}"><i class="halo"></i><i class="ring"></i><b>${L && L.ic ? L.ic : s.icon}</b><i class="fog"></i><i class="moon">🌙</i><i class="flag">🚩</i></span>`; };
 const coreDots = uid => { const c = P().core[uid] || {}; return `<span class="cd ${c.e ? 'on' : ''}">📡</span><span class="cd ${c.g ? 'on' : ''}">🎮</span><span class="cd ${c.b ? 'on' : ''}">👾</span>`; };
 function heroHTML() {
   const p = P(), lv = level(p.xp), a = levelFloor(lv), b = levelFloor(lv + 1);
   const lit = Object.keys(p.core).filter(id => UNITS[id] && stars(id) === 3).length;
-  return `<section class="hero"><div><div class="who">${p.ship} ${esc(DB.cur)}　Lv.${lv}</div>
+  const ti = HABIT.titleOf(mastCount());
+  return `<section class="hero"><div><div class="who">${p.ship} ${esc(DB.cur)}　Lv.${lv} <a class="ttl" href="#/me" title="稱號：精熟 ${mastCount()} 個章節">🏅 ${ti.name}</a></div>
     <div class="xpbar"><i style="width:${Math.round((p.xp - a) / (b - a) * 100)}%"></i></div></div>
-    <div class="stat"><span>星塵 <b>${p.coins} ✨</b></span><span>連續 <b>${p.streak}</b> 天</span>
-    <span>點亮星球 <b>${lit}</b></span><span>能量核心 <b>${Object.keys(p.core).reduce((n, id) => n + (UNITS[id] ? stars(id) : 0), 0)}</b></span></div></section>`;
+    <div class="stat"><span>星塵 <b>${p.coins} ✨</b></span><span>連續 <b>${p.streak}</b> 天${p.shields ? ` <span title="護盾：漏一天時自動保住連續天數">🛡️×${p.shields}</span>` : ''}</span>
+    <span>點亮星球 <b>${lit}</b></span><span>精熟 <b>${mastCount()}</b></span><span>能量核心 <b>${Object.keys(p.core).reduce((n, id) => n + (UNITS[id] ? stars(id) : 0), 0)}</b></span></div></section>`;
 }
 function questHTML() {
   const d = daily();
@@ -205,7 +240,7 @@ function viewHome() {
   app.innerHTML = heroHTML() +
     (nx ? `<a class="cont" href="#/u/${nx.id}" style="--c:${subj(nx.sid).color}">${planet(nx)}<span class="ct2"><small>${stars(nx.id) ? '繼續點亮' : '下一站'}・${esc(subj(nx.sid).name)}星系</small><b>${esc(nx.t)}</b></span><span class="go">▶</span></a>` : '') +
     t10Card() +
-    `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b><span class="mute sm">　每完成一項 +30 ✨</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div></details>
+    `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b><span class="mute sm">　每項 +30 ✨・三項全完成送 1 個護盾</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div></details>
     <h1>星際航圖</h1>` + gradeChips() + `<div class="space gal" id="sp">${nodes}<div class="ship">${p.ship}</div></div>
     <div class="row c">${examPill()}<a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
   const sp = $('#sp'), at = () => $(`[data-sid="${DB.last || ''}"] .gorb`, sp) || $('.gorb', sp);
@@ -258,7 +293,7 @@ function viewUnit(uid) {
   app.innerHTML = `<a class="back" href="#/s/${s.id}">← 回${esc(s.name)}星系</a>
   <section class="mission" style="--c:${s.color}">
     <div class="mhead">${planet(u, true)}<div><div class="mtag">${CN[u.g]}年級${u.s}學期・${esc(s.name)}</div><h1>${esc(u.t)}</h1>
-      <div class="mst">${starRow(n)} <small>${n === 3 ? '完全點亮！' : n ? '正在甦醒…' : '被迷霧籠罩中'}</small></div></div></div>
+      <div class="mst">${starRow(n)} ${isGold(uid) ? '<span class="goldtag">🏅 精熟</span>' : ''} <small>${n === 3 ? '完全點亮！' : n ? '正在甦醒…' : '被迷霧籠罩中'}</small></div></div></div>
     ${L ? say(s, L.hook) : ''}
     <a class="btn wide" href="#/play/${uid}/all">${n ? '重新完整探險' : '降落！開始任務'} 🚀</a>
     <div class="cores">
@@ -266,7 +301,7 @@ function viewUnit(uid) {
       ${g ? row('g', g.ic, '試煉：' + g.name, L.game.title || '', c.g) : ''}
       ${row('b', boss.e, 'Boss 戰：' + boss.n, '用學到的知識打敗牠', c.b)}
     </div>
-    <div class="ust"><em class="wk ${w.cls}">${w.label}</em><span class="mute sm">${w.n ? `最近 ${w.n} 次作答答對 ${pct(w)}%` : '還沒有作答紀錄'}${w.wr ? `・錯題 ${w.wr} 題` : ''}</span></div>
+    <div class="ust"><em class="wk ${w.cls}">${w.label}</em><span class="mute sm">${w.n ? `最近 ${w.n} 次作答答對 ${pct(w)}%` : '還沒有作答紀錄'}${w.wr ? `・錯題 ${w.wr} 題` : ''}${isGold(uid) ? '' : `・精熟條件：最近 10 次作答、答對率 80% 以上、沒有錯題（目前 ${Math.min(w.n, 10)}/10 次）`}</span></div>
     <div class="row">${n ? `<a class="btn ghost" href="#/codex/${uid}">📔 這顆星球的圖鑑筆記</a>` : ''}<a class="btn ghost" href="#/train/${uid}">🎯 這一章弱點特訓</a></div>
   </section>`;
 }
@@ -314,8 +349,8 @@ function finish(x) {
     <div class="big">${starRow(n)}</div>
     ${x.got.length ? `<p>新取得：${x.got.map(k => NAME[k] + '核心').join('、')}</p>` : ''}
     <p>本次獲得　經驗 <b>+${x.gain.xp}</b>　星塵 <b>+${x.gain.coins} ✨</b></p>
-    ${x.lost ? say(x.s, '別灰心！先去探索一下知識碎片，或看看圖鑑筆記，再回來一定打得贏。') : ''}
-    <div class="row c">${x.lost ? `<a class="btn" href="#/play/${u.id}/b">再戰一次 👾</a><a class="btn ghost" href="#/play/${u.id}/e">先去探索 📡</a>`
+    ${x.lost ? say(x.s, `別灰心！輸了不會扣你的星塵，一顆都沒少。先用${weak(u.id).wr ? `錯題本裡這一章的 ${weak(u.id).wr} 題` : '這一章的題目'}練一次，把容易搞混的地方弄懂，再回來挑戰，一定打得贏。`) : ''}
+    <div class="row c">${x.lost ? `<a class="btn" href="#/train/${u.id}">🎯 用錯題練一次，再挑戰</a><a class="btn ghost" href="#/play/${u.id}/b">直接再戰一次 👾</a><a class="btn ghost" href="#/play/${u.id}/e">先去探索 📡</a>`
       : np ? `<a class="btn" href="#/play/${u.id}/${np}">下一關：${NAME[np]}</a>`
       : nx ? `<a class="btn" href="#/u/${nx.id}">前往下一顆星球 →</a>` : ''}
       <a class="btn ghost" href="#/u/${u.id}">回星球</a><a class="btn ghost" href="#/codex/${u.id}">📔 筆記</a></div></div></div>`;
@@ -518,7 +553,7 @@ function stepQuick(box, x, done, c) {            // 關鍵字太少的卡片：�
     const ok = opts[pick] === q.right, rq = x.u.all.find(o => sameQ(o, q)); revealOpts(box, q, opts, pick); ok ? sfx.ok() : sfx.no();
     if (rq) record(rq, ok, opts[pick]);                        // 答錯也會記進錯題本
     $('#qf', box).innerHTML = note(ok ? '<b class="ok">✔ 答對了！</b>每個選項為什麼對、為什麼錯，都寫在選項下面。'
-      : `<b class="no">✘ 答錯了</b>　正確答案是「<b>${esc(q.right)}</b>」。看看選項下面的說明，弄懂為什麼。`, ok) + refHTML({uid: x.u.id});
+      : `<b class="no">✘ 這題沒答對，沒關係</b>　正確答案是「<b>${esc(q.right)}</b>」。看看選項下面的說明，弄懂為什麼。`, ok) + refHTML({uid: x.u.id});
     nextBtn($('#qf', box), '收進圖鑑 →', !ok, () => { earn(x, 8, ok ? 6 : 3); done(); });
   };
 }
@@ -812,7 +847,7 @@ function battle(box, cfg, done) {
     }
     why += refHTML(q);
     if (q.id) record(q, ok, cur.tf ? (b.dataset.tf === '1' ? cur.cand : null) : cur.opts[+b.dataset.i]);
-    st.log.push({q, ok});
+    st.log.push({q, ok}); st.cw = ok ? 0 : (st.cw || 0) + 1;       // cw：連續答錯幾題
     const ch = TR && CH.find(c => c.uid === q.uid); if (ch && ok) ch.r++;
     let head;
     if (ok) {
@@ -826,16 +861,19 @@ function battle(box, cfg, done) {
     } else {
       st.combo = 0; sfx.no(); fx('bt', 'shake');
       if (st.shieldOn) { st.shieldOn = false; st.dealt += 1; fx('foe', 'hit'); pop('🛡️ 反彈'); toast('🛡️ 護盾擋下攻擊，還把它反彈回去！'); } else if (!cfg.timer && !TR) st.hearts--;
-      head = TR ? '<b class="no">✘ 答錯了，這題已經記進錯題本。</b>' : '<b class="no">✘ 答錯了，被反擊！</b>';
+      head = TR ? '<b class="no">✘ 這題先記進錯題本，沒關係！看完說明，下次就會了。</b>' : '<b class="no">✘ 被反擊了！沒關係，看完說明就學到了 💪</b>';
     }
     save(); hud();
     const fin = cfg.timer ? st.left <= 0 || !queue.length : TR ? !queue.length : st.dealt >= K - 1e-9 || st.hearts <= 0 || !queue.length;
-    Q('#after').innerHTML = note(head + why, ok);
+    const hint = !ok && st.cw >= 2 && st.cw % 2 === 0 && q.uid && UNITS[q.uid]
+      ? `<div class="hint"><b>連錯 ${st.cw} 題了，先深呼吸 😊</b> ${st.scan && !cur.tf ? '下一題可以用「🔍 掃描」排除兩個選項，' : ''}也可以花 30 秒看一下這章的重點再繼續。<div class="row"><button class="btn ghost sm" id="h30">📖 看 30 秒重點</button></div></div>` : '';
+    Q('#after').innerHTML = note(head + why, ok) + trendHTML(q.uid) + hint;
     nextBtn(Q('#after'), fin ? '查看結果 →' : cfg.timer ? '下一隻 →' : TR ? '下一題 →' : '繼續戰鬥 →', !ok, ask);
   };
   box.onclick = e => {
     const t = e.target.closest('button'); if (!t || over) return;
     if (t.id === 'cf') return answer();
+    if (t.id === 'h30') return briefPop(cur.q.uid);
     if (t.id === 'sk1') { if (locked || !st.scan) return; if (cur.tf) return toast('判斷題不能用掃描'); st.scan--; let n = 0;
       shuffle($$('.opt', Q('#qa'))).forEach(b => { if (n < 2 && cur.opts[+b.dataset.i] !== cur.q.right) { n++; b.disabled = true; b.classList.add('gone');
         if (cur.pick === b) { cur.pick = null; b.classList.remove('sel'); const cf = Q('#cf'); cf.disabled = true; cf.textContent = '先選一個答案'; } } });
@@ -853,6 +891,17 @@ function battle(box, cfg, done) {
   if (cfg.timer) timerId = setInterval(() => { if (paused) return; st.left--; const t = Q('#tm'); if (t) { t.textContent = Math.max(0, st.left); t.classList.toggle('low', st.left <= 10); } if (st.left <= 0 && !locked) end(); }, 1000);
   hud(); ask();
 }
+function trendHTML(uid) {                       // 「這章你比上週進步 X%」：最近 7 天和前 7 天的答對率比較（只在進步時才這樣說，退步時只報目前的答對率）
+  const tr = HABIT.trend((P().hist || {})[uid], today());
+  if (tr.delta > 0) return `<div class="trend">📈 這一章你比上週進步 <b>${tr.delta}%</b>，繼續保持！</div>`;
+  return tr.now.n >= 3 ? `<div class="trend">📊 這一章最近 7 天答對 <b>${Math.round(tr.now.acc * 100)}%</b>，一題一題弄懂，就會越來越穩。</div>` : '';
+}
+function briefPop(uid) {                         // 戰鬥中途看 30 秒重點：蓋在上面，看完回到原本的題目
+  const u = UNITS[uid]; if (!u) return;
+  const ov = document.createElement('div'); ov.className = 'ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  ov.innerHTML = `<div class="ovbox wide">${briefHTML([u])}<button class="btn wide" id="bclose">回到戰鬥</button></div>`;
+  document.body.appendChild(ov); $('#bclose', ov).onclick = () => ov.remove();
+}
 const nq = t => String(t).replace(/[\s　，。、？！：；「」『』（）()…_—\-]+/g, '');
 const bigram = t => { t = nq(t); const b = new Set(); for (let i = 0; i < t.length - 1; i++) b.add(t.slice(i, i + 2)); return b; };
 const sameQ = (a, b) => {                        // 兩題是不是在問同一件事（題目很像、答案一樣）
@@ -868,11 +917,13 @@ function stepBoss(box, x, done) {
     .sort((a, b) => b.a - a.a || a.s - b.s).map(o => o.q);
   const grp = new Map();                                                          // 同一題組的題目排在一起（依最久沒出的那題決定順序）
   rank.forEach(q => { const k = q.set ? q.set.id : q.id; if (!grp.has(k)) grp.set(k, []); grp.get(k).push(q); });
-  const gs = [...grp.values()], first = [];
-  while (gs.length && first.flat().length < 8) first.push(gs.shift());           // 全對時會問到的 8 題：只在這幾題裡由暖身排到挑戰
   const lvOf = g => Math.min(...g.map(q => q.lv || 2));
+  const gs = [...grp.values()], win = gs.splice(0, 14), first = [];
+  const bias = HABIT.biasOf((p.ust[x.u.id] || {}).h), tgt = HABIT.targetLv(bias);     // 自適應難度：近期答對率高多出難度 2、3，低就多出難度 1
+  const cand = win.map((g, i) => ({g, i, d: bias ? Math.abs(lvOf(g) - tgt) : 0})).sort((a, b) => a.d - b.d || a.i - b.i).map(o => o.g);   // 只在「最久沒出」的 14 組裡挑，整章還是會輪過一遍
+  while (cand.length && first.flat().length < 8) first.push(cand.shift());       // 全對時會問到的 8 題：只在這幾題裡由暖身排到挑戰
   const byLv = (a, b) => (a.lv || 2) - (b.lv || 2);                                 // 題組裡的小題也由淺到深
-  const qs = [...first.sort((a, b) => lvOf(a) - lvOf(b)).flatMap(g => g.sort(byLv)), ...gs.flat()];   // 其餘的題目（答錯時才會用到）照「最久沒出」的順序接在後面
+  const qs = [...first.sort((a, b) => lvOf(a) - lvOf(b)).flatMap(g => g.sort(byLv)), ...cand.flat(), ...gs.flat()];   // 其餘的題目（答錯時才會用到）照「最久沒出」的順序接在後面
   briefGate(box, [x.u], {e: boss.e, t: boss.n + ' 出現了！'}, () => battle(box, {name: boss.n, e: boss.e, qs, order: true, n: 8, hearts: 3}, res => {
     const asked = res.log.map(l => l.q.id).filter(Boolean);
     p.bq[x.u.id] = [...asked, ...hist.filter(id => !asked.includes(id))].slice(0, 60); save();
@@ -892,7 +943,7 @@ function arena(cfg) {                           // 不屬於單一星球的戰�
     if (res.win) { sfx.win(); if (res.total && res.right / res.total >= .9) confetti(); }
     app.innerHTML = `<div class="quiz"><div class="panel result"><div class="big">${cfg.timer ? '⏱' : res.win ? '🏆' : '💫'}</div>
       <h1>${cfg.timer ? `擊退 ${res.kills} 隻迷霧怪！` : res.win ? '勝利！' : '撤退…再接再厲！'}</h1>
-      <p>答對 ${res.right} / ${res.total}　最高連擊 ${res.maxCombo}</p><p>經驗 <b>+${xp}</b>　星塵 <b>+${coins} ✨</b></p><p class="mute">${extra}</p>
+      <p>答對 ${res.right} / ${res.total}　最高連擊 ${res.maxCombo}</p><p>經驗 <b>+${xp}</b>　星塵 <b>+${coins} ✨</b></p><p class="mute">${extra || (!cfg.timer && !res.win ? '輸了不會扣星塵。先去錯題本練一練，再回來挑戰！' : '')}</p>
       <div class="row c"><button class="btn" id="again">再來一次</button><a class="btn ghost" href="${cfg.back}">返回</a><a class="btn ghost" href="#/wrong">錯題本</a></div></div></div>`;
     $('#again').onclick = () => arena(cfg);
   });
@@ -1011,9 +1062,13 @@ function viewReview(sid, ex) {                   // ex：段考倒數的「選�
   $('#rnone').onclick = () => { H.sel = H.sel.filter(id => !us.some(u => u.id === id)); sfx.tap(); save(); draw(); };
   draw();
 }
-function dueFirst(qs) {                           // 出題順序：已到期的間隔複習題（最早到期的先）→ 還在錯題本的 → 其他（隨機）
+function biased(qs) {                            // 打散後，依這章最近的答對率調整難度（答對率高先出難題、低先出簡單題；沒有偏向就維持隨機）。一次處理同一章的題目
+  const p = P(), b = {}, bi = u => u in b ? b[u] : (b[u] = HABIT.biasOf((p.ust[u] || {}).h));
+  return shuffle(qs).map((q, i) => ({q, i, d: bi(q.uid) ? Math.abs((q.lv || 2) - HABIT.targetLv(bi(q.uid))) : 0})).sort((a, c) => a.d - c.d || a.i - c.i).map(o => o.q);
+}
+function dueFirst(qs) {                           // 出題順序：已到期的間隔複習題（最早到期的先）→ 還在錯題本的 → 其他（依難度偏向，同難度隨機）
   const p = P(), t = today(), d = qs.filter(q => SRS.isDue(p.srs[q.id], t)), rest = qs.filter(q => !d.includes(q));
-  return [...byDueQ(d), ...shuffle(rest.filter(q => p.wrong[q.id])), ...shuffle(rest.filter(q => !p.wrong[q.id]))];
+  return [...byDueQ(d), ...shuffle(rest.filter(q => p.wrong[q.id])), ...biased(rest.filter(q => !p.wrong[q.id]))];
 }
 function viewTrain(ids) {
   const p = P(), rv = p.rv, us = [...new Set(ids)].map(id => UNITS[id]).filter(Boolean).sort(weakFirst);
@@ -1097,7 +1152,7 @@ function planReport(cfg, us, res) {
   const p = P(), t = today(), first = cfg.kind === 't10' ? p.t10.d !== t : !p.exam.done[t];
   if (cfg.kind === 't10') { if (first) p.t10.n++; p.t10.d = t; } else p.exam.done[t] = 1;
   if (first) { p.xp += REWARD.xp; p.coins += REWARD.coins; }          // 固定獎勵：每天第一次完成才給
-  save(); sfx.win(); if (res.total && res.right === res.total) confetti();
+  save(); bump('t10');                                                // 每日任務：完成今日 10 分鐘（段考當天的 10 分鐘也算） sfx.win(); if (res.total && res.right === res.total) confetti();
   const miss = (res.log || []).filter(l => !l.ok).map(l => l.q);
   app.innerHTML = `<div class="quiz"><div class="panel result rvrep"><div class="big">${cfg.e}</div><h1>${esc(cfg.title)}完成！</h1>
     <p>答對 <b>${res.right} / ${res.total}</b>　最高連擊 ${res.maxCombo}</p>
@@ -1180,15 +1235,24 @@ function viewExam(a, b) {
 /* ---------- 雙人對戰：能量球推擠 ---------- */
 function viewDuel() {
   app.innerHTML = `<h1>⚔️ 雙人對戰</h1><p class="mute">兩個人用同一台裝置，兩邊看到同一題。先點選答案，再按自己那邊的「確定」。<b>先答對的人</b>把能量球推向對手。<b>每題每人只能答一次</b>：答錯就失去這題的作答權，並看到為什麼錯；每題結束後，兩邊都會看到每個選項的說明。把球推到對方底線就贏了！<br>鍵盤：左邊玩家用 1 2 3 4 選、5 確定；右邊玩家用 7 8 9 0 選、－ 確定；Enter 進入下一題。手機請面對面坐。</p>` +
-    gradeChips() + pickerHTML() + `<button class="btn" id="go">開始對戰 ⚔️</button>`;
+    `<div class="panel dadbox"><h2>👨 和爸爸挑戰</h2><p class="mute sm">題目自動取自${esc(DB.cur)}最弱的章節：<b>${dadUnits().map(u => esc(u.t)).join('、') || '（還沒有練習紀錄，會從下一站出題）'}</b>。${esc(DB.cur)}坐左邊先領先 1 格，答對的人把球往對方推；${esc(DB.cur)}答過的題目會記進錯題本和複習計畫，所以這場也是練習。</p><button class="btn" id="dad">開始和爸爸挑戰 ⚔️</button></div>
+    <h2>或是自己選題目</h2>` + gradeChips() + pickerHTML() + `<button class="btn" id="go">開始對戰 ⚔️</button>`;
   const pool = bindPicker();
   $('#go').onclick = () => { const qs = pool().filter(q => !q.set); if (!qs.length) return toast('先選至少一個科目'); duel(qs); };
+  $('#dad').onclick = () => { const qs = dadPool(); if (qs.length < 6) return toast('目前沒有足夠的題目'); duel(qs, {dad: true}); };
 }
-function duel(qs) {
-  const GOAL = 5, list = shuffle(qs), KEYS = ['1234', '7890'], OKK = ['5', '-'];
-  let pos = 0, qi = 0, over = false, left = 120, opts = [[], []], out = [false, false], picks = [-1, -1], sel = [-1, -1], solved = false;
+function dadUnits() {                            // 最弱的 3 個章節：待加強／還不穩的最先，不夠就用答對率最低的，再不夠用下一站
+  const pool = SUBJECTS.flatMap(s => s.units.filter(inGrade)), us = pool.filter(u => weak(u.id).lv >= 2).sort(weakFirst);
+  pool.filter(u => weak(u.id).n && !us.includes(u)).sort((a, b) => weak(a.id).acc - weak(b.id).acc).forEach(u => us.push(u));
+  const nx = nextPick(); if (nx && !us.includes(nx)) us.push(nx);
+  return us.slice(0, 3);
+}
+const dadPool = () => dadUnits().flatMap(u => u.all.filter(q => !q.set));
+function duel(qs, opt) {
+  const dad = !!(opt && opt.dad), GOAL = 5, list = shuffle(qs), KEYS = ['1234', '7890'], OKK = ['5', '-'], NAMES = dad ? ['🧒 ' + DB.cur, '👨 爸爸'] : ['🟥', '🟦'];
+  let pos = dad ? 1 : 0, qi = 0, over = false, left = 120, opts = [[], []], out = [false, false], picks = [-1, -1], sel = [-1, -1], solved = false;
   document.body.classList.add('playing');
-  app.innerHTML = `<div class="duel"><div class="dbar"><a href="#/duel" class="hx">✕</a><span>🟥</span><div class="track"><i id="orb">⚡</i></div><span>🟦</span><b class="timer" id="dt">${left}</b></div>
+  app.innerHTML = `<div class="duel"><div class="dbar"><a href="#/duel" class="hx">✕</a><span>${esc(NAMES[0])}</span><div class="track"><i id="orb">⚡</i></div><span>${esc(NAMES[1])}</span><b class="timer" id="dt">${left}</b></div>
     <div class="dsides"><div class="dside a" id="d0"></div><div class="dmid" id="dmid" hidden><button class="btn pulse" id="dnx">下一題 →</button></div><div class="dside b" id="d1"></div></div></div>`;
   const cq = () => list[qi];                       // 每題只出一次；題目出完就比誰的球推得遠
   const side = k => { const q = cq(); opts[k] = shuffle([q.right, ...q.wrongs]);
@@ -1196,9 +1260,11 @@ function duel(qs) {
   const orb = () => { $('#orb').style.left = (50 + pos * 45 / GOAL) + '%'; };
   const draw = () => { out = [false, false]; picks = [-1, -1]; sel = [-1, -1]; solved = false; side(0); side(1); orb(); $('#dmid').hidden = true; $$('.dside').forEach(d => d.classList.remove('out', 'won')); };
   const end = w => { over = true; stopTimer(); document.onkeydown = null; sfx.win(); confetti();
-    app.innerHTML = `<div class="quiz"><div class="panel result"><div class="big">${w === 0 ? '🟥' : w === 1 ? '🟦' : '🤝'}</div><h1>${w === 0 ? '左邊（紅隊）獲勝！' : w === 1 ? '右邊（藍隊）獲勝！' : '平手！'}</h1>
+    const d = daily(), bonus = dad && w === 0 && !d.dadWin; if (bonus) { d.dadWin = 1; P().coins += 20; save(); }      // 贏爸爸：每天第一次 +20 ✨
+    app.innerHTML = `<div class="quiz"><div class="panel result"><div class="big">${dad ? (w === 0 ? '🧒' : w === 1 ? '👨' : '🤝') : w === 0 ? '🟥' : w === 1 ? '🟦' : '🤝'}</div><h1>${dad ? (w === 0 ? esc(DB.cur) + ' 打敗爸爸了！' : w === 1 ? '爸爸險勝！' : '平手！') : w === 0 ? '左邊（紅隊）獲勝！' : w === 1 ? '右邊（藍隊）獲勝！' : '平手！'}</h1>
+      ${dad ? `<p class="mute">${esc(DB.cur)}答過的題目都已經記進作答紀錄，答錯的會在錯題本和每日複習再出現。${bonus ? '<br>贏爸爸獎勵　星塵 <b>+20 ✨</b>' : ''}</p>` : ''}
       <div class="row c"><button class="btn" id="again">再比一場</button><a class="btn ghost" href="#/duel">重新設定</a><a class="btn ghost" href="#/">回星圖</a></div></div></div>`;
-    $('#again').onclick = () => duel(qs); };
+    $('#again').onclick = () => duel(dad ? dadPool() : qs, opt); };
   const solve = w => {                           // 這一題結束：兩邊都公布每個選項的對錯原因
     solved = true;
     [0, 1].forEach(k => {
@@ -1218,6 +1284,7 @@ function duel(qs) {
   const hit = k => {                               // 第二步：按「確定」才判定
     const i = sel[k]; if (over || solved || out[k] || i < 0) return;
     const q = cq(), o = opts[k][i]; picks[k] = i;
+    if (dad && k === 0 && q.id) record(q, o === q.right, o);                 // 和爸爸挑戰：孩子的作答也算進紀錄
     if (o === q.right) { pos += k === 0 ? 1 : -1; sfx.zap(); orb(); $('#d' + k).classList.add('won'); return solve(k); }
     out[k] = true; sfx.no();
     const d = $('#d' + k); d.classList.add('out'); $$('.opt', d).forEach(b => { b.disabled = true; b.classList.remove('sel'); }); $(`.opt[data-i="${i}"]`, d).classList.add('wrong', 'mine'); $('.dcf', d).disabled = true;
@@ -1241,7 +1308,7 @@ function viewCodex(uid) {
   const u = uid && UNITS[uid];
   if (u) {
     const s = subj(u.sid), L = LESSONS[uid] || {cards: []};
-    app.innerHTML = `<a class="back" href="#/codex">← 回圖鑑</a><section class="mission" style="--c:${s.color}"><div class="mhead">${planet(u, true)}<div><div class="mtag">${CN[u.g]}年級${u.s}學期・${esc(s.name)}</div><h1>${esc(u.t)}</h1><div class="mst">${starRow(stars(uid))}</div></div></div>
+    app.innerHTML = `<a class="back" href="#/codex">← 回圖鑑</a>${isGold(uid) ? cardHTML(uid) : ''}<section class="mission" style="--c:${s.color}"><div class="mhead">${planet(u, true)}<div><div class="mtag">${CN[u.g]}年級${u.s}學期・${esc(s.name)}</div><h1>${esc(u.t)}</h1><div class="mst">${starRow(stars(uid))}</div></div></div>
       ${L.cards.map(c => `<div class="note"><h3>${c.e || ''} ${esc(c.t)}</h3><div class="lb">${md(c.b)}</div>${c.flip ? '<ul>' + c.flip.map(f => `<li><b>${md(f[0])}</b>：${md(f[1])}</li>`).join('') + '</ul>' : ''}</div>`).join('')}
       ${L.game && L.game.recap ? `<div class="exp good">🧠 ${md(L.game.recap)}</div>` : ''}
       <div class="row c" style="margin-top:12px"><a class="btn" href="#/u/${uid}">前往這顆星球 🚀</a></div></section>`;
@@ -1259,19 +1326,108 @@ function mineHTML() {                            // 「我的」頁：選錯次�
   return mis.length ? `<div class="panel"><ul class="wl">${mis.map(({q, t}) => `<li><div>${esc(q.q)}</div><div class="miss">🤔 你選了「<b>${esc(t.opt)}</b>」${t.n > 1 ? `（${t.n} 次）` : ''}<br><span class="sm">為什麼不對：${esc(t.why)}</span></div><div class="a">✔ 正確答案：${esc(q.right)}</div><a class="sm" href="#/u/${q.uid}">🪐 ${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</a></li>`).join('')}</ul></div>`
     : '<div class="panel mute">還沒有紀錄。答錯的時候，這裡會整理出你最常掉進去的陷阱，考前看一遍就知道要注意什麼。</div>';
 }
+let meTab = 'ship';
+
+/* 機庫：太空船／護盾／稱號與徽章 */
+function badgesOf(p) {
+  const lit = Object.keys(p.core).filter(id => UNITS[id] && stars(id) === 3).length, mc = mastCount(), B = [
+    ['🔥', '連續 3 天', p.maxStreak >= 3], ['🔥', '連續 7 天', p.maxStreak >= 7], ['🌋', '連續 30 天', p.maxStreak >= 30],
+    ['⏱', '今日 10 分鐘 ×5 天', p.t10.n >= 5], ['⏱', '今日 10 分鐘 ×20 天', p.t10.n >= 20],
+    ['🌟', '點亮 10 顆星球', lit >= 10], ['🌟', '點亮 30 顆星球', lit >= 30],
+    ['🏅', '第一次精熟', mc >= 1], ['📝', '答對 100 題', p.right >= 100], ['📚', '答對 500 題', p.right >= 500]];
+  SUBJECTS.forEach(s => B.push([s.icon, s.name + '達人（精熟 3 章）', s.units.filter(u => isGold(u.id)).length >= 3]));
+  return B;
+}
+function hangarHTML(p) {
+  const tabs = [['ship', '🚀 太空船'], ['shield', '🛡️ 護盾'], ['title', '🏅 稱號與徽章']];
+  const head = `<div class="chips mtabs" role="tablist">${tabs.map(([k, n]) => `<button class="chip ${meTab === k ? 'on' : ''}" role="tab" aria-selected="${meTab === k}" data-tab="${k}">${n}</button>`).join('')}</div>`;
+  if (meTab === 'shield') {
+    const full = p.shields >= HABIT.MAX_SHIELDS;
+    return head + `<div class="panel"><div class="shieldrow"><span class="shn">🛡️ × ${p.shields}</span><button class="btn" id="buysh" ${full || p.coins < HABIT.SHIELD_COST ? 'disabled' : ''}>${full ? '護盾已經滿了' : `用 ${HABIT.SHIELD_COST} ✨ 買 1 個`}</button></div>
+      <p class="mute sm">連續天數只要漏掉一天，護盾會自動出動：扣掉 1 個，連續天數照樣保住。（一次漏幾天就扣幾個；護盾不夠就從第 1 天重新開始，已有的護盾不會被扣。）最多帶 ${HABIT.MAX_SHIELDS} 個。每天三項每日任務全完成，還會免費送你 1 個。<br>目前連續 <b>${p.streak}</b> 天・歷史最長 <b>${p.maxStreak}</b> 天。</p></div>`;
+  }
+  if (meTab === 'title') {
+    const mc = mastCount(), ti = HABIT.titleOf(mc), got = Object.keys(p.mast).filter(id => UNITS[id]).sort((a, b) => p.mast[b].localeCompare(p.mast[a])), B = badgesOf(p);
+    return head + `<div class="panel"><div class="ttlbig">🏅 ${esc(ti.name)}</div><p class="mute sm">精熟 <b>${mc}</b> 個章節。${ti.next ? `再精熟 <b>${ti.next.need}</b> 個章節，就能得到「${esc(ti.next.name)}」。` : '已經是最高稱號了！'}<br>精熟＝這一章最近至少作答 10 次、答對率 80% 以上、而且沒有錯題。精熟過的章節會永遠保留圖鑑卡。</p>
+      <div class="ttls">${HABIT.TITLES.map(([n, name]) => `<span class="ttlc ${mc >= n ? 'on' : ''}">${mc >= n ? '🏅' : '🔒'} ${esc(name)}<small>${n ? `精熟 ${n} 章` : '起始'}</small></span>`).join('')}</div></div>
+      <div class="panel"><h3>徽章（${B.filter(b => b[2]).length} / ${B.length}）</h3><div class="bdgs">${B.map(([e, n, on]) => `<span class="bdg ${on ? 'on' : ''}" title="${esc(n)}"><i>${on ? e : '🔒'}</i><small>${esc(n)}</small></span>`).join('')}</div></div>
+      <div class="panel"><h3>圖鑑卡收藏（${got.length} / ${Object.keys(UNITS).length}）</h3>${got.length ? `<div class="gcards">${got.map(cardHTML).join('')}</div>` : '<p class="mute">還沒有卡片。把一個章節練到「精熟」，就能解鎖那一章的圖鑑卡，上面有一句重點和稀有度。</p>'}</div>`;
+  }
+  return head + `<div class="panel hangar">${SHIPS.map(([e, cost]) => { const own = p.ships.includes(e);
+    return `<button class="shipb ${p.ship === e ? 'on' : ''}" data-ship="${e}" data-cost="${cost}"><span>${e}</span><small>${p.ship === e ? '使用中' : own ? '點擊使用' : cost + ' ✨'}</small></button>`; }).join('')}</div>`;
+}
+function bindHangar(p) {
+  $$('[data-tab]').forEach(b => { b.onclick = () => { meTab = b.dataset.tab; sfx.tap(); viewMe(); }; });
+  const h = $('.hangar'); if (h) h.onclick = e => { const b = e.target.closest('.shipb'); if (!b) return; const s = b.dataset.ship, cost = +b.dataset.cost;
+    if (!p.ships.includes(s)) { if (p.coins < cost) return toast('星塵不夠，再多點亮幾顆星球吧！'); p.coins -= cost; p.ships.push(s); sfx.win(); }
+    p.ship = s; save(); viewMe(); };
+  const bs = $('#buysh'); if (bs) bs.onclick = () => {
+    if (p.shields >= HABIT.MAX_SHIELDS) return toast(`護盾最多帶 ${HABIT.MAX_SHIELDS} 個`);
+    if (p.coins < HABIT.SHIELD_COST) return toast('星塵不夠，再多完成幾個每日任務吧！');
+    p.coins -= HABIT.SHIELD_COST; p.shields++; sfx.win(); save(); viewMe(); };
+}
+
+/* 獎勵兌換：家長自訂真實獎勵和所需星塵；兌換、新增、刪除都要家長輸入密碼（只是擋住小朋友自己亂按，不是真正的加密） */
+function askPin(msg, cb, mode) {                 // mode 'set'：設定（變更）密碼；沒有密碼時一律先設定
+  const R = P().rewards, setting = mode === 'set' || !R.pin;
+  const ov = document.createElement('div'); ov.className = 'ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  ov.innerHTML = `<div class="ovbox"><div class="dmas">👪</div><h2>家長確認</h2><p class="mute">${esc(msg)}</p>
+    ${setting ? '<p class="mute sm">請家長自訂一組 3～8 位數字當密碼，之後兌換獎勵、新增或刪除獎勵都要輸入。這只是擋住小朋友自己亂按，不是真正的加密，請不要用重要的密碼。</p>' : ''}
+    <label class="fld">${setting ? '設定家長密碼（3～8 位數字）' : '家長密碼'}<input type="password" inputmode="numeric" id="pin" maxlength="8" autocomplete="off"></label>
+    <div class="row c"><button class="btn" id="pok">確認</button><button class="btn ghost" id="pno">取消</button></div></div>`;
+  document.body.appendChild(ov);
+  const pin = $('#pin', ov), done = () => ov.remove();
+  const ok = () => {
+    const v = pin.value.trim();
+    if (!/^\d{3,8}$/.test(v)) return toast('請輸入 3～8 位數字');
+    if (setting) R.pin = hash('jhq' + v);
+    else if (R.pin !== hash('jhq' + v)) { toast('密碼不對'); pin.value = ''; return; }
+    save(); done(); cb();
+  };
+  $('#pok', ov).onclick = ok; $('#pno', ov).onclick = done; pin.onkeydown = e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') done(); };
+  setTimeout(() => pin.focus(), 30);
+}
+function rewardsHTML(p) {
+  const R = p.rewards;
+  return `<div class="panel" id="rwd"><p class="mute sm">家長可以自訂真實獎勵（例如週末家庭電影）和所需星塵，小朋友存夠星塵就能兌換。兌換、新增、刪除都要家長輸入密碼。目前有 <b>${p.coins} ✨</b>。</p>
+    ${R.list.length ? `<ul class="rwl">${R.list.map(r => `<li><span><b>${esc(r.name)}</b><small>${r.cost} ✨${p.coins < r.cost ? `（還差 ${r.cost - p.coins}）` : ''}</small></span><button class="btn sm" data-rd="${r.id}" ${p.coins < r.cost ? 'disabled' : ''}>兌換</button></li>`).join('')}</ul>` : '<p class="mute">還沒有獎勵。請家長在下面「家長設定」新增。</p>'}
+    ${R.log.length ? `<details><summary class="sm">兌換紀錄（${R.log.length}）</summary><ul class="rwl log">${R.log.map(l => `<li><span>${md5(l.d)}　${esc(l.name)}</span><small>−${l.cost} ✨</small></li>`).join('')}</ul></details>` : ''}
+    <details class="rpar"><summary>👪 家長設定</summary>
+      <div class="row"><label class="fld">獎勵名稱<input type="text" id="rn" maxlength="20" placeholder="例如：週末家庭電影"></label><label class="fld">所需星塵<input type="number" id="rc" min="10" max="9999" step="10" placeholder="300"></label><button class="btn" id="radd">新增獎勵</button></div>
+      ${R.list.length ? `<ul class="rwl">${R.list.map(r => `<li><span>${esc(r.name)}　<small>${r.cost} ✨</small></span><button class="btn ghost sm danger" data-rx="${r.id}">刪除</button></li>`).join('')}</ul>` : ''}
+      <button class="btn ghost sm" id="rpin">${R.pin ? '變更家長密碼' : '設定家長密碼'}</button></details></div>`;
+}
+function bindRewards(p) {
+  const R = p.rewards, box = $('#rwd'); if (!box) return;
+  box.onclick = e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.rd) { const r = R.list.find(x => x.id === b.dataset.rd); if (!r) return;
+      if (p.coins < r.cost) return toast('星塵還不夠');
+      return askPin(`要兌換「${r.name}」嗎？會用掉 ${r.cost} ✨。請家長確認。`, () => {
+        if (p.coins < r.cost) return toast('星塵還不夠');
+        p.coins -= r.cost; R.log.unshift({d: today(), name: r.name, cost: r.cost}); R.log = R.log.slice(0, 50); save(); sfx.win(); confetti(); toast('🎁 兌換成功！'); viewMe(); }); }
+    if (b.dataset.rx) { const r = R.list.find(x => x.id === b.dataset.rx); if (!r) return;
+      return askPin(`要刪除獎勵「${r.name}」嗎？`, () => { R.list = R.list.filter(x => x.id !== r.id); save(); viewMe(); }); }
+    if (b.id === 'radd') { const name = $('#rn').value.trim(), cost = Math.round(+$('#rc').value);
+      if (!name) return toast('請輸入獎勵名稱'); if (!(cost >= 10 && cost <= 9999)) return toast('所需星塵請填 10～9999');
+      if (R.list.length >= 12) return toast('最多 12 個獎勵');
+      return askPin(`新增獎勵「${name}」（${cost} ✨）。`, () => { R.list.push({id: hash(name + Date.now() + R.list.length), name, cost}); save(); viewMe(); }); }
+    if (b.id === 'rpin') return R.pin ? askPin('變更密碼：先輸入目前的密碼。', () => askPin('請輸入新的家長密碼。', () => { toast('密碼已更新'); }, 'set')) : askPin('第一次使用：請設定家長密碼。', () => { viewMe(); }, 'set');
+  };
+}
 const SHIPS = [['🚀', 0], ['🛸', 60], ['🛰️', 120], ['✈️', 200], ['🚁', 300], ['🦄', 450], ['🐉', 700], ['🧙', 1000]];
 function viewMe() {
   const p = P();
   const rows = SUBJECTS.map(s => {
     const got = s.units.reduce((n, u) => n + stars(u.id), 0), lit = s.units.filter(u => stars(u.id) === 3).length;
     const wr = Object.keys(p.wrong).filter(id => QS[id] && QS[id].sid === s.id).length, wk = s.units.filter(u => weak(u.id).lv === 3).length;
-    return `<tr><td>${s.icon} ${esc(s.name)}</td><td>${lit} / ${s.units.length}</td><td>★ ${got} / ${s.units.length * 3}</td><td>${wr}</td><td>${wk ? `<a href="#/review/${s.id}">🔴 ${wk} 章</a>` : '—'}</td></tr>`;
+    return `<tr><td>${s.icon} ${esc(s.name)}</td><td>${lit} / ${s.units.length}</td><td>★ ${got} / ${s.units.length * 3}</td><td>${s.units.filter(u => isGold(u.id)).length ? '🏅 ' + s.units.filter(u => isGold(u.id)).length : '—'}</td><td>${wr}</td><td>${wk ? `<a href="#/review/${s.id}">🔴 ${wk} 章</a>` : '—'}</td></tr>`;
   }).join('');
   app.innerHTML = heroHTML() + `<h1>我的進度</h1>
-    <div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
+    <div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>精熟</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
     <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
-    <h2>🛠 機庫（用星塵換太空船）</h2><div class="panel hangar">${SHIPS.map(([e, cost]) => { const own = p.ships.includes(e);
-      return `<button class="shipb ${p.ship === e ? 'on' : ''}" data-ship="${e}" data-cost="${cost}"><span>${e}</span><small>${p.ship === e ? '使用中' : own ? '點擊使用' : cost + ' ✨'}</small></button>`; }).join('')}</div>
+    <h2>🛠 機庫</h2>${hangarHTML(p)}
+    <h2>🎁 獎勵兌換</h2>${rewardsHTML(p)}
     <h2>切換／新增使用者</h2><div class="panel row">
       <select id="who">${Object.keys(DB.profiles).map(n => `<option ${n === DB.cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <input type="text" id="nn" placeholder="新名字" maxlength="12"><button class="btn ghost" id="add">新增並切換</button></div>
@@ -1279,9 +1435,7 @@ function viewMe() {
       <div class="row"><button class="btn ghost" id="exp">匯出備份檔</button><label class="btn ghost">匯入備份檔<input type="file" id="imp" accept=".json" hidden></label>
       <button class="btn danger" id="clr">清除「${esc(DB.cur)}」的紀錄</button></div></div>
     <p class="mute sm">資料版本：${esc(META.updated || '')}・${Object.keys(UNITS).length} 顆星球・${Object.keys(LABS).length} 個實驗室・${Object.keys(QS).length} 題</p>`;
-  $('.hangar').onclick = e => { const b = e.target.closest('.shipb'); if (!b) return; const s = b.dataset.ship, cost = +b.dataset.cost;
-    if (!p.ships.includes(s)) { if (p.coins < cost) return toast('星塵不夠，再多點亮幾顆星球吧！'); p.coins -= cost; p.ships.push(s); sfx.win(); }
-    p.ship = s; save(); viewMe(); };
+  bindHangar(p); bindRewards(p);
   $('#who').onchange = e => { DB.cur = e.target.value; save(); viewMe(); };
   $('#add').onclick = () => { const n = $('#nn').value.trim(); if (!n) return; DB.cur = n; P(); save(); viewMe(); };
   $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB)], {type: 'application/json'})); a.download = '知識星航備份-' + today() + '.json'; a.click(); };
@@ -1300,6 +1454,7 @@ function route() {
   $$('[data-nav]').forEach(n => { const on = n.dataset.nav === nav; n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   document.body.classList.toggle('playing', ['play', 'learn', 'quiz', 'mix', 'train', 'today'].includes(r) || (r === 'exam' && a === 'go'));
   window.__repark = null;
+  syncMast();
   const wn = Object.keys(P().wrong).filter(id => QS[id]).length, wb = $('#wbadge'); if (wb) { wb.textContent = wn > 99 ? '99+' : wn; wb.hidden = !wn; }
   if (r === 's') viewSubject(a); else if (r === 'u') viewUnit(a); else if (r === 'play') play(a, b || 'all');
   else if (r === 'learn') play(a, 'all'); else if (r === 'quiz') play(a, 'b');

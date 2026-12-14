@@ -28,6 +28,8 @@ jobs:
         run: node scripts/test-labs.mjs
       - name: 間隔複習測試
         run: node scripts/test-srs.mjs
+      - name: 學習習慣測試（護盾、進步幅度、自適應難度、稱號）
+        run: node scripts/test-habit.mjs
       - name: 整理要發布的檔案
         run: |
           mkdir _site
