@@ -52,6 +52,11 @@ async function playOne(uid, part = 'all', wrong = false) {
         if (fb.classList.contains('err')) wrongSeen++;
         checked++; nx.click(); continue;
       }
+      if ($('#bgo')) {                                               // 開戰前的「30 秒重點」：第一次先點開重點看看，之後直接開始
+        if ($('#b30') && !seen.has('brief')) { seen.add('brief'); $('#b30').click(); continue; }
+        if ($('.brief') && !$$('.bfu li').length) return { uid, err: '30 秒重點沒有內容' };
+        $('#bgo').click(); continue;
+      }
       if ($('#dn')) { seen.add('dialog'); $('#dn').click(); continue; }
       if ($('.lab')) {
         seen.add('lab'); const h = window.__lab;
@@ -141,15 +146,16 @@ window.__playOne = playOne;
 /* 弱點特訓：__trainOne(['ma7a1','ma7a2'], {wrong: true, answer: 'wrong' | 'right' | 'mix'})
    會檢查：每題只出一次、按確定後一定停下來說明、迷霧條的數字和結算一致。 */
 async function trainOne(ids, opt = {}) {
-  const D = await load(), qs = ids.flatMap(id => D.units[id].q.flatMap(q => Array.isArray(q) ? [q] : q.qs).map(q => ({q: q[0], right: q[1], uid: id}))
+  const D = await load(); if (opt.all) ids = D.list;                 // opt.all：今日 10 分鐘、段考複習會跨很多章出題
+  const qs = ids.flatMap(id => D.units[id].q.flatMap(q => Array.isArray(q) ? [q] : q.qs).map(q => ({q: q[0], right: q[1], uid: id}))
     .concat(D.lessons[id].cards.filter(c => c.chk).map(c => ({q: c.chk[0], right: c.chk[1], uid: id}))));
   const cards = ids.flatMap(id => D.lessons[id].cards), asked = [], did = new Set();
   const once = k => !!opt.wrong && !did.has(k) && !!did.add(k);
   const bad = () => opt.answer === 'wrong' || (opt.answer === 'mix' && asked.length % 3 === 1) || once('boss');   // 一定要回傳 true/false
-  let checked = 0, wrongSeen = 0, right = 0;
+  let checked = 0, wrongSeen = 0, right = 0; const seen = new Set();
   const commit = (b, where) => { b.click(); if (!$('#sc #nx')) throw new Stop(where + '：按了確定作答，卻沒有停下來顯示說明'); };
   window.__fast = true;
-  location.hash = '#/'; await sleep(40); location.hash = '#/train/' + ids.join(','); await sleep(80);
+  if (!opt.here) { location.hash = '#/'; await sleep(40); location.hash = opt.hash || '#/train/' + ids.join(','); await sleep(80); }
   try {
     for (let step = 0; step < 2000; step++) {
       await sleep(30);
@@ -159,7 +165,8 @@ async function trainOne(ids, opt = {}) {
         if (!m) errs.push('結算沒有答對題數');
         else { if (+m[2] !== asked.length) errs.push(`結算總題數 ${m[2]}，實際出了 ${asked.length} 題`); if (+m[1] !== right) errs.push(`結算答對 ${m[1]}，實際答對 ${right}`); }
         if (dup.length) errs.push('重複出題：' + dup[0].slice(0, 20));
-        return {ids, ok: !errs.length, errs, asked: asked.length, right, checked, wrongSeen, report: txt.slice(0, 160)};
+        if (opt.brief && !seen.has('brief')) errs.push('沒有出現 30 秒重點');
+        return {ids: opt.all ? ['(全部)'] : ids, ok: !errs.length, errs, asked: asked.length, right, checked, wrongSeen, brief: seen.has('brief'), report: txt.slice(0, 200)};
       }
       const nx = $('#sc #nx');
       if (nx) {
@@ -169,6 +176,11 @@ async function trainOne(ids, opt = {}) {
           const strip = $$('.fogc em').reduce((n, e) => n + +e.textContent.split('/')[0], 0); if (strip !== right) return {ids, err: `迷霧條答對 ${strip}，實際 ${right}`}; }
         if (fb.classList.contains('err')) wrongSeen++;
         checked++; nx.click(); continue;
+      }
+      if ($('#bgo')) {                                               // 開戰前的「30 秒重點」：第一次先點開重點看看，之後直接開始
+        if ($('#b30') && !seen.has('brief')) { seen.add('brief'); $('#b30').click(); continue; }
+        if ($('.brief') && !$$('.bfu li').length) return { ids, err: '30 秒重點沒有內容' };
+        $('#bgo').click(); continue;
       }
       if ($('.lcard') && $('#go') && !$('.scan')) { $('#go').click(); continue; }
       if ($('.tiles')) {
@@ -208,6 +220,39 @@ async function trainOne(ids, opt = {}) {
   return {ids, err: 'timeout', at: document.querySelector('#sc')?.textContent.slice(0, 80)};
 }
 window.__trainOne = trainOne;
+/* 今日 10 分鐘：__todayOne({answer: 'mix'}) */
+window.__todayOne = (opt = {}) => trainOne([], {...opt, all: true, brief: true, hash: '#/today'});
+/* 段考倒數：__examOne(['ma7a1','ma7a2','bi7a3'], 5)
+   透過畫面選範圍（會切換科目）、填考試日期（5 天後）、建立計畫，再做今天的 10 分鐘；
+   檢查倒數天數、每天的安排、範圍掌握度、今天標示完成。 */
+async function subjOf(id) {
+  const man = await (await fetch('data/manifest.json')).json();
+  for (const s of man.subjects) { const b = await (await fetch('data/' + s.file)).json(); if (b.units.some(u => u.id === id)) return s.id; }
+  return '';
+}
+window.__examOne = async (ids, days = 5, opt = {}) => {
+  window.__fast = true;
+  location.hash = '#/'; await sleep(40); location.hash = '#/exam/edit'; await sleep(150);
+  if (!$('#rlist')) return {err: '沒有選章節的畫面'};
+  for (const id of ids) {
+    if (!$(`[data-u="${id}"]`)) { location.hash = '#/exam/edit/' + await subjOf(id); await sleep(150); }
+    const b = $(`[data-u="${id}"]`); if (!b) return {err: '找不到章節 ' + id};
+    if (b.getAttribute('aria-pressed') !== 'true') { b.click(); await sleep(40); }
+  }
+  const inp = $('#exd'); if (!inp) return {err: '沒有考試日期欄位'};
+  inp.value = new Date(Date.now() + days * 864e5).toLocaleDateString('sv'); $('#exgo').click(); await sleep(150);
+  const head = tx($('.examhd')), errs = [];
+  if (!head.includes(`還有 ${days} 天`)) errs.push('倒數天數不對：' + head);
+  const rows = $$('.plan li').length; if (rows !== days + 1) errs.push(`每天的安排應該有 ${days + 1} 列（含考試日），實際 ${rows}`);
+  if (!$('.mastery')) errs.push('沒有範圍掌握度');
+  const go = $('a[href="#/exam/go"]'); if (!go) return {err: '沒有開始按鈕', errs};
+  go.click(); await sleep(120);
+  const r = await trainOne([], {...opt, all: true, brief: true, here: true});
+  if (!/範圍掌握度/.test(tx($('.rvrep')))) errs.push('結算沒有範圍掌握度');
+  location.hash = '#/exam'; await sleep(150);
+  if (!tx($('.plan li.cur')).includes('✅')) errs.push('今天沒有標示完成');
+  return {...r, ok: !!r.ok && !errs.length, errs: [...(r.errs || []), ...errs], head};
+};
 window.__autoAll = async (filter = () => true, opt = {}) => {
   const D = await load(); window.__auto = { done: false, bad: [], n: 0, kinds: {}, checked: 0, wrongSeen: 0 };
   for (const uid of D.list.filter(filter)) {

@@ -26,6 +26,8 @@ jobs:
         run: node scripts/validate.mjs
       - name: 實驗室任務測試
         run: node scripts/test-labs.mjs
+      - name: 間隔複習測試
+        run: node scripts/test-srs.mjs
       - name: 整理要發布的檔案
         run: |
           mkdir _site
