@@ -5,9 +5,12 @@
 ## 1. 不可破壞既有存檔
 
 - localStorage 鍵是 `'jhq-v1'`（`js/app.js` 的 `KEY`），**不可更改**。
-- 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen}`。
+- 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen, settings, bk, tut}`。
   - `last`：上次進入的科目。`mute`：音效開關。`seen`：看過登艦引導。
-- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq, srs, miss, t10, exam, shields, maxStreak, rewards, mast, hist`。
+  - `settings`：{font（文字大小 %）, vol（音量 0～1）, vib（震動回饋）, calm（減少動態）}，在「我的」頁設定，預設值在 `app.js` 初始化時補上。
+  - `bk`：上次匯出備份（或按了「稍後再說」）的日期，每 7 天在首頁提醒一次。舊存檔第一次載入時設為當天。
+  - `tut`：已看過或略過 30 秒教學（`tutorial()`）。
+- 個人存檔欄位：`xp, coins, streak, lastDay, core, wrong, best, at, done, right, ship, ships, daily, ust, rv, bq, srs, miss, t10, exam, shields, maxStreak, rewards, mast, hist, log`。
   - `core`：{單元 id: {e, g, b}}，三個能量核心。
   - `wrong`：{題目 id: 剩幾次答對才消失}，就是錯題本。
   - `best`：{'sprint' + 年級: 迷霧突襲最佳紀錄}。
@@ -24,16 +27,19 @@
   - `rewards`：{list: [{id, name, cost}], log: [{d, name, cost}], pin}，家長自訂的真實獎勵、兌換紀錄、家長密碼（`hash('jhq' + 數字)`，只是擋小朋友亂按，**不是加密，也不要當成安全機制**）。
   - `mast`：{單元 id: 精熟日期}，精熟過的章節（圖鑑卡、稱號、金色光環）；只增不減。精熟條件在 `mastered()`（`weak(uid).lv === 1` 且最近 ≥ 10 次作答）。舊存檔第一次載入時，已經很穩的章節會靜靜地補記，不跳通知。
   - `hist`：{單元 id: {日期: [作答數, 答對數]}}，最近 21 天，算「這章比上週進步 X%」。
+  - `log`：{日期: {n, right, mins}}，每天練習題數、答對數、約幾分鐘（最近 120 天），家長週報用；`record()` 內累計。`mins` 是兩題間隔 3 分鐘內的時間，每題最多算 1 分鐘。
   - 更舊的存檔還有 `stars`、`learned`，`P()` 會把它們轉成 `core`，但不刪除。
 - **新欄位只能新增**，並在 `P()` 裡補預設值或做遷移；不可更改或刪除舊欄位，也不可改變舊欄位的意思。
 - 存檔裡會存「單元 id」（例如 `ma7a1`，在 `core`、`ust`、`rv.sel`、`at`、`exam.sel`）和「題目 id」（在 `wrong`、`srs`、`miss`、`bq`），兩者都不能任意改名。
 
 ## 2. 不可破壞部署
 
-- `.github/workflows/pages.yml` 只把 `index.html css js data` 複製到 `_site`（`cp -r index.html css js data _site/`）。
+- `.github/workflows/pages.yml` 只把 `index.html css js data icons sw.js manifest.webmanifest` 複製到 `_site`（`cp -r index.html css js data icons sw.js manifest.webmanifest _site/`）。
 - 網站執行時需要的新頂層檔案或資料夾，必須同步加進那行 `cp`。
 - 不屬於網站的檔案不要加進去，例如 `README.md`、`CLAUDE.md`、`package.json`、`scripts/`、`.github/`。
-- 改了 CSS 或 JS，要把 `index.html` 裡所有 `?v=` 版本號加一，否則瀏覽器會讀到舊快取。
+- `index.html` 裡的 `?v=` 版本號：**部署時**由 pages.yml 換成 commit 短碼（只改 `_site` 裡的副本），所以本機改 CSS／JS 不用再手動加一。同一個步驟也會把 `sw.js` 的快取名稱換成同一個短碼，離線快取因此每次部署都會換新。
+- `js/*.js` 一律用 `<script defer>`，順序就是依賴順序（srs、habit、sync 要在 app.js 之前）。新增 js 檔要照這個順序加進 index.html。
+- `sw.js` 是網路優先：連得上就用網路、失敗才用快取。`sw.js` 裡的 `__BUILD__` 本機保留原樣即可，不要手動改成數字。
 
 ## 3. 每次修改都要通過檢查
 
@@ -42,9 +48,10 @@ node scripts/validate.mjs
 node scripts/test-labs.mjs
 node scripts/test-srs.mjs
 node scripts/test-habit.mjs
+node scripts/test-sync.mjs
 ```
 
-- 部署流程也會先跑這四支，失敗就不會上線。
+- 部署流程也會先跑這五支，失敗就不會上線。
 - 新增資料欄位（`data/` 裡的 JSON）時，要同步更新 `scripts/validate.mjs` 與 `README.md`。
 - 改到遊戲流程時，建議再跑自動試玩。先用 `python -m http.server 5173` 開本機伺服器，然後在瀏覽器主控台執行：
   ```js
@@ -54,6 +61,7 @@ node scripts/test-habit.mjs
   await __trainOne(['ma7a1', 'ch7a2'], {answer: 'mix'})   // 弱點特訓，答對、答錯混著來
   await __todayOne({answer: 'mix'})                       // 今日 10 分鐘（含 30 秒重點）
   await __examOne(['ma7a1', 'ma7a2', 'bi7a3'], 5, {answer: 'mix'})   // 段考倒數：選範圍、填日期、做今天的份量
+  await __newOne()                                        // 家長週報（數字對得上「我的」頁）、30 秒教學、文字大小、備份提醒、離線快取
   ```
 
 ## 4. 保持純靜態

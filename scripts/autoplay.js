@@ -253,6 +253,53 @@ window.__examOne = async (ids, days = 5, opt = {}) => {
   if (!tx($('.plan li.cur')).includes('✅')) errs.push('今天沒有標示完成');
   return {...r, ok: !!r.ok && !errs.length, errs: [...(r.errs || []), ...errs], head};
 };
+/* 提示詞 5：家長週報、30 秒教學、設定、備份提醒、離線快取：__newOne() */
+window.__newOne = async () => {
+  window.__fast = true; const errs = [], DBm = () => window.__db(), me = () => DBm().profiles[DBm().cur];
+  const back = k => new Date(Date.now() - k * 864e5).toLocaleDateString('sv');
+  // 0) 準備：最近 3 天有練習紀錄（直接寫進目前的存檔）
+  const savedLog = me().log; me().log = {}; [0, 1, 2].forEach(k => { me().log[back(k)] = {n: 10 + k, right: 8, mins: 4}; });
+  // 1) 週報：數字要和 p.log 對得上，也要和「我的」頁的累計一致
+  location.hash = '#/report'; await sleep(200);
+  if (!$('#cpy')) errs.push('週報沒有「複製文字」按鈕');
+  const txt = $('#rtx') ? $('#rtx').textContent : '';
+  const weekN = Number((txt.match(/練習：(\d+) 題/) || [])[1]);
+  const want = [0, 1, 2, 3, 4, 5, 6].reduce((a, k) => a + (((me().log || {})[back(k)] || {}).n || 0), 0);
+  if (weekN !== want) errs.push(`週報練習題數 ${weekN} 和每日紀錄加總 ${want} 不一樣`);
+  if (!/答對率：/.test(txt) || !/最弱 3 章/.test(txt)) errs.push('週報文字缺少段落');
+  const cum = me().done;
+  if (!txt.includes(`累計練習 ${cum} 題`)) errs.push('週報的累計題數和存檔不一樣');
+  location.hash = '#/me'; await sleep(200);
+  if (!tx(document.querySelector('main')).includes(`累計練習 ${cum} 題`)) errs.push('「我的」頁的累計題數和週報不一樣');
+  // 2) 30 秒教學：選 → 確定作答 → 看說明 → 下一題 → 完成
+  const tb = $('#tutb'); if (!tb) errs.push('設定裡沒有「再看一次教學」');
+  else {
+    tb.click(); await sleep(150);
+    if (!document.querySelector('.ov .tut')) errs.push('教學沒有打開');
+    const cf0 = $('#tcf'); if (!cf0 || !cf0.disabled) errs.push('沒選答案時「確定作答」應該不能按');
+    document.querySelector('.ov .opt[data-i="1"]').click(); await sleep(60);
+    $('#tcf').click(); await sleep(60);
+    if (document.querySelectorAll('.ov .why').length !== 3) errs.push('看說明時每個選項都要有原因');
+    $('#tnx').click(); await sleep(60); $('#tdone').click(); await sleep(60);
+    if (document.querySelector('.ov')) errs.push('教學完成後沒有關閉');
+    if (DBm().tut !== 1) errs.push('教學完成沒有記錄 DB.tut');
+  }
+  // 3) 設定：文字大小立即生效，音量與震動存在 DB.settings
+  const fb = $('[data-font="130"]'); if (!fb) errs.push('沒有文字大小設定');
+  else { fb.click(); await sleep(60); if (document.documentElement.style.fontSize !== '130%') errs.push('文字大小沒有生效'); $('[data-font="100"]').click(); await sleep(60); }
+  if (!DBm().settings || DBm().settings.vol === undefined) errs.push('DB.settings 沒有預設值');
+  // 4) 備份提醒：7 天沒備份就出現，「稍後再說」會再等 7 天
+  const savedBk = DBm().bk; DBm().bk = back(8);
+  location.hash = '#/'; await sleep(250);
+  if (!$('.bkup')) errs.push('7 天沒備份沒有出現提醒');
+  if ($('#bkl')) { $('#bkl').click(); await sleep(200); if ($('.bkup')) errs.push('按了「稍後再說」提醒還在'); if (DBm().bk !== back(0)) errs.push('「稍後再說」沒有重設備份日期'); }
+  // 5) 離線快取：Service Worker 要已註冊
+  const reg = navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null;
+  if (!reg) errs.push('Service Worker 沒有註冊（離線無法使用）');
+  me().log = savedLog || {};
+  window.__fast = false;
+  return {ok: !errs.length, errs, weekN, cum, sw: !!reg};
+};
 window.__autoAll = async (filter = () => true, opt = {}) => {
   const D = await load(); window.__auto = { done: false, bad: [], n: 0, kinds: {}, checked: 0, wrongSeen: 0 };
   for (const uid of D.list.filter(filter)) {
