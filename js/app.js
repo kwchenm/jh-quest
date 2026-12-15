@@ -16,7 +16,7 @@ const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 
 const today = () => new Date().toLocaleDateString('sv');
 const CN = {7: '七', 8: '八', 9: '九'};
 const GRADES = [[0, '全部年級'], [7, '七年級'], [8, '八年級'], [9, '九年級']];
-const LABS = window.LABS || {}, SRS = window.SRS, HABIT = window.HABIT;
+const LABS = window.LABS || {}, SRS = window.SRS, HABIT = window.HABIT, SYNC = window.SYNC;
 let RUN = 0;                                             // 換頁時遞增，讓上一頁的計時器失效
 const tm = ms => window.__fast ? Math.min(ms, 25) : ms;   // 自動測試時加速
 const later = (fn, ms) => { const my = RUN; setTimeout(() => { if (my === RUN) fn(); }, tm(ms)); };
@@ -55,6 +55,8 @@ const subj = id => SUBJECTS.find(s => s.id === id);
 const KEY = 'jhq-v1';
 let DB = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
 if (!DB.profiles) DB = {cur: '同學', grade: 0, profiles: {}};
+DB.settings = {font: 100, vol: 1, vib: true, calm: false, ...(DB.settings || {})};   // settings：文字大小（%）、音量（0～1）、震動回饋、減少動態（新增欄位，預設值如此）
+if (DB.bk === undefined) DB.bk = new Date().toLocaleDateString('sv');              // bk：上次匯出備份（或按了「稍後再說」）的日期；舊存檔從今天起算 7 天
 const blank = () => ({xp: 0, coins: 0, streak: 0, lastDay: '', core: {}, wrong: {}, best: {}, at: {}, done: 0, right: 0, ship: '🚀', ships: ['🚀'], daily: {d: ''}});
 function P() {
   let p = DB.profiles[DB.cur]; if (!p) p = DB.profiles[DB.cur] = blank();
@@ -75,6 +77,7 @@ function P() {
   p.rewards = p.rewards || {list: [], log: [], pin: ''};  // rewards：家長自訂的真實獎勵 list、兌換紀錄 log、家長密碼 pin（hash）
   p.mast = p.mast || {};                                  // mast：{單元 id: 精熟日期}，精熟過的章節（圖鑑卡、稱號、金色光環）
   p.hist = p.hist || {};                                  // hist：{單元 id: {日期: [作答數, 答對數]}}，最近 21 天，算「比上週進步」
+  p.log = p.log || {};                                    // log：{日期: {n, right, mins}}，每天練習題數、答對數、約幾分鐘（家長週報用，最近 120 天）
   return p;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} };
@@ -98,8 +101,12 @@ function tally(uid, ok) {                        // 每一章最近 20 次作答
   Object.keys(hh).forEach(k => { if (SRS.daysBetween(k, today()) > 20) delete hh[k]; });   // 只留最近 21 天
   save(); checkMast(uid);
 }
+let LAST_T = 0;                                  // 上一題作答的時間（估計練習分鐘用，不存檔）
 function record(q, ok, pick) {                   // pick：選到的選項文字（答錯時用來記錄迷思）
   const p = P(); p.done++; if (ok) p.right++;
+  const lg = p.log[today()] = p.log[today()] || {n: 0, right: 0, mins: 0}; lg.n++; if (ok) lg.right++;
+  const now = Date.now(); if (LAST_T && now - LAST_T < 180000) lg.mins += Math.min(now - LAST_T, 60000) / 60000; LAST_T = now;   // 兩題間隔 3 分鐘內才算在練習中，每題最多算 1 分鐘
+  Object.keys(p.log).forEach(d => { if (SRS.daysBetween(d, today()) > 120) delete p.log[d]; });
   const wasDue = SRS.isDue(p.srs[q.id], today());   // 這題是不是到期的複習題（每日任務「複習到期錯題」用）
   if (!ok) p.wrong[q.id] = 2;
   else if (p.wrong[q.id]) { if (--p.wrong[q.id] <= 0) delete p.wrong[q.id]; }
@@ -155,12 +162,12 @@ function bump(k, n = 1) {
 /* ---------- 音效與特效 ---------- */
 let AC = null;
 const tone = (f, d, type = 'sine', v = .07, t0 = 0) => {
-  if (DB.mute) return;
+  if (DB.mute || DB.settings.vol <= 0) return;
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
     const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + t0;
     o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    g.gain.setValueAtTime(v * DB.settings.vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
     o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + d);
   } catch (e) {}
 };
@@ -239,10 +246,10 @@ function viewHome() {
   }).join('');
   app.innerHTML = heroHTML() +
     (nx ? `<a class="cont" href="#/u/${nx.id}" style="--c:${subj(nx.sid).color}">${planet(nx)}<span class="ct2"><small>${stars(nx.id) ? '繼續點亮' : '下一站'}・${esc(subj(nx.sid).name)}星系</small><b>${esc(nx.t)}</b></span><span class="go">▶</span></a>` : '') +
-    t10Card() +
+    t10Card() + backupHTML() +
     `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b><span class="mute sm">　每項 +30 ✨・三項全完成送 1 個護盾</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div></details>
     <h1>星際航圖</h1>` + gradeChips() + `<div class="space gal" id="sp">${nodes}<div class="ship">${p.ship}</div></div>
-    <div class="row c">${examPill()}<a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
+    <div class="row c">${examPill()}<a class="btn ghost" href="#/report">📊 家長週報</a><a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
   const sp = $('#sp'), at = () => $(`[data-sid="${DB.last || ''}"] .gorb`, sp) || $('.gorb', sp);
   park(sp, at()); window.__repark = () => park(sp, at());
   sp.onclick = e => { const a = e.target.closest('.gnode'); if (!a) return; e.preventDefault(); DB.last = a.dataset.sid; save(); fly(sp, $('.gorb', a), () => { location.hash = a.getAttribute('href'); }); };
@@ -863,7 +870,7 @@ function battle(box, cfg, done) {
       if (st.shieldOn) { st.shieldOn = false; st.dealt += 1; fx('foe', 'hit'); pop('🛡️ 反彈'); toast('🛡️ 護盾擋下攻擊，還把它反彈回去！'); } else if (!cfg.timer && !TR) st.hearts--;
       head = TR ? '<b class="no">✘ 這題先記進錯題本，沒關係！看完說明，下次就會了。</b>' : '<b class="no">✘ 被反擊了！沒關係，看完說明就學到了 💪</b>';
     }
-    save(); hud();
+    save(); hud(); buzz(ok);
     const fin = cfg.timer ? st.left <= 0 || !queue.length : TR ? !queue.length : st.dealt >= K - 1e-9 || st.hearts <= 0 || !queue.length;
     const hint = !ok && st.cw >= 2 && st.cw % 2 === 0 && q.uid && UNITS[q.uid]
       ? `<div class="hint"><b>連錯 ${st.cw} 題了，先深呼吸 😊</b> ${st.scan && !cur.tf ? '下一題可以用「🔍 掃描」排除兩個選項，' : ''}也可以花 30 秒看一下這章的重點再繼續。<div class="row"><button class="btn ghost sm" id="h30">📖 看 30 秒重點</button></div></div>` : '';
@@ -1285,8 +1292,8 @@ function duel(qs, opt) {
     const i = sel[k]; if (over || solved || out[k] || i < 0) return;
     const q = cq(), o = opts[k][i]; picks[k] = i;
     if (dad && k === 0 && q.id) record(q, o === q.right, o);                 // 和爸爸挑戰：孩子的作答也算進紀錄
-    if (o === q.right) { pos += k === 0 ? 1 : -1; sfx.zap(); orb(); $('#d' + k).classList.add('won'); return solve(k); }
-    out[k] = true; sfx.no();
+    if (o === q.right) { pos += k === 0 ? 1 : -1; sfx.zap(); buzz(true); orb(); $('#d' + k).classList.add('won'); return solve(k); }
+    out[k] = true; sfx.no(); buzz(false);
     const d = $('#d' + k); d.classList.add('out'); $$('.opt', d).forEach(b => { b.disabled = true; b.classList.remove('sel'); }); $(`.opt[data-i="${i}"]`, d).classList.add('wrong', 'mine'); $('.dcf', d).disabled = true;
     $('#m' + k).innerHTML = `<b class="no">✘ 「${esc(o)}」不對</b>：${esc(whyOf(q, o))}<br><span class="mute">這題你不能再答了，換對手作答。</span>`;
     if (out[0] && out[1]) solve(-1);
@@ -1425,6 +1432,7 @@ function viewMe() {
   }).join('');
   app.innerHTML = heroHTML() + `<h1>我的進度</h1>
     <div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>精熟</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
+    <div class="panel row"><span>累計練習 <b>${p.done}</b> 題・答對 <b>${p.right}</b>（${p.done ? Math.round(p.right / p.done * 100) : 0}%）</span><a class="btn ghost sm" href="#/report">📊 家長週報</a></div>
     <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
     <h2>🛠 機庫</h2>${hangarHTML(p)}
     <h2>🎁 獎勵兌換</h2>${rewardsHTML(p)}
@@ -1434,23 +1442,139 @@ function viewMe() {
     <h2>備份與還原</h2><div class="panel"><p class="mute sm">紀錄只存在這台裝置的瀏覽器裡。換裝置或清除瀏覽資料前，請先匯出備份。</p>
       <div class="row"><button class="btn ghost" id="exp">匯出備份檔</button><label class="btn ghost">匯入備份檔<input type="file" id="imp" accept=".json" hidden></label>
       <button class="btn danger" id="clr">清除「${esc(DB.cur)}」的紀錄</button></div></div>
+    ${settingsHTML()}
     <p class="mute sm">資料版本：${esc(META.updated || '')}・${Object.keys(UNITS).length} 顆星球・${Object.keys(LABS).length} 個實驗室・${Object.keys(QS).length} 題</p>`;
-  bindHangar(p); bindRewards(p);
+  bindHangar(p); bindRewards(p); bindSettings();
   $('#who').onchange = e => { DB.cur = e.target.value; save(); viewMe(); };
   $('#add').onclick = () => { const n = $('#nn').value.trim(); if (!n) return; DB.cur = n; P(); save(); viewMe(); };
-  $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB)], {type: 'application/json'})); a.download = '知識星航備份-' + today() + '.json'; a.click(); };
+  $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB)], {type: 'application/json'})); a.download = '知識星航備份-' + today() + '.json'; a.click(); DB.bk = today(); save(); };
   $('#imp').onchange = async e => {
-    try { const d = JSON.parse(await e.target.files[0].text()); if (!d.profiles) throw 0; DB.profiles = {...DB.profiles, ...d.profiles}; if (d.cur) DB.cur = d.cur; save(); alert('匯入完成'); viewMe(); }
+    try { const d = JSON.parse(await e.target.files[0].text()); if (!d.profiles) throw 0;
+      const names = Object.keys(d.profiles); names.forEach(n => { DB.profiles[n] = SYNC.mergeProfile(DB.profiles[n], d.profiles[n]); });   // 合併而非覆蓋：同名的存檔取較大值、紀錄取聯集
+      if (d.cur && DB.profiles[d.cur]) DB.cur = d.cur; DB.bk = today(); save(); alert(`匯入完成，已合併 ${names.length} 位使用者的紀錄（同名的不會覆蓋，會保留兩邊較多的紀錄）。`); viewMe(); }
     catch (err) { alert('這不是有效的備份檔'); }
   };
   $('#clr').onclick = () => { if (confirm('確定清除「' + DB.cur + '」的所有紀錄？此動作無法復原。')) { DB.profiles[DB.cur] = blank(); save(); viewMe(); } };
+}
+
+/* ---------- 提示詞 5：家長週報、備份提醒、設定、震動、30 秒教學 ---------- */
+function buzz(ok) { if (DB.settings.vib && navigator.vibrate) navigator.vibrate(ok ? 25 : [60, 40, 60]); }
+function applySettings() {
+  document.documentElement.style.fontSize = DB.settings.font + '%';
+  document.body.classList.toggle('calm', !!DB.settings.calm);
+}
+function backupHTML() {                          // 每 7 天提醒一次匯出備份（按「稍後再說」也會從今天起再等 7 天）
+  const d = Math.max(0, SRS.daysBetween(DB.bk, today()));
+  if (d < 7) return '';
+  return `<div class="panel bkup" role="status"><b>💾 已經 ${d} 天沒有備份了</b><p class="mute sm">存檔只放在這台裝置的瀏覽器裡，換裝置、清除瀏覽資料或換瀏覽器就會消失。到「我的」頁匯出一份備份檔，存到雲端硬碟或傳給自己。</p><div class="row"><a class="btn sm" href="#/me">去匯出備份</a><button class="btn ghost sm" id="bkl">稍後再說</button></div></div>`;
+}
+app.addEventListener('click', e => { if (e.target.closest('#bkl')) { DB.bk = today(); save(); route(); } });
+
+function settingsHTML() {
+  const s = DB.settings, F = [[90, '小'], [100, '中'], [115, '大'], [130, '特大']];
+  return `<h2>⚙️ 設定</h2><div class="panel setp">
+    <div class="srow"><span class="mute">文字大小</span><div class="chips">${F.map(([v, n]) => `<button class="chip ${s.font === v ? 'on' : ''}" data-font="${v}" aria-pressed="${s.font === v}">${n}</button>`).join('')}</div></div>
+    <div class="srow"><span class="mute">音量</span><input type="range" id="vol" min="0" max="100" step="5" value="${Math.round(s.vol * 100)}" aria-label="音量"><b id="volv">${Math.round(s.vol * 100)}%</b></div>
+    <div class="srow"><span class="mute">震動回饋</span><button class="chip ${s.vib ? 'on' : ''}" data-tog="vib" aria-pressed="${s.vib}">${s.vib ? '開' : '關'}</button>
+      <span class="mute">減少動態效果</span><button class="chip ${s.calm ? 'on' : ''}" data-tog="calm" aria-pressed="${s.calm}">${s.calm ? '開' : '關'}</button></div>
+    <p class="mute sm">系統若已開啟「減少動態效果」，這裡不用另外開也會減少動態。</p>
+    <div class="row"><button class="btn ghost sm" id="tutb">📖 再看一次 30 秒教學</button></div></div>`;
+}
+function bindSettings() {
+  const s = DB.settings;
+  $$('[data-font]').forEach(b => { b.onclick = () => { s.font = +b.dataset.font; save(); applySettings(); sfx.tap(); viewMe(); }; });
+  $$('[data-tog]').forEach(b => { b.onclick = () => { const k = b.dataset.tog; s[k] = !s[k]; save(); applySettings(); sfx.tap(); viewMe(); }; });
+  const v = $('#vol'); if (v) { v.oninput = () => { s.vol = +v.value / 100; $('#volv').textContent = v.value + '%'; save(); }; v.onchange = () => sfx.tap(); }
+  const t = $('#tutb'); if (t) t.onclick = () => tutorial(true);
+}
+
+/* 家長週報：數字來自 p.log（每天）與 p.miss／weak()（累計與章節），和「我的」頁用同一份資料 */
+function reportData() {
+  const p = P(), t = today(), w = SYNC.weekStats(p.log, t), start = SRS.addDays(t, -6);
+  const us = SUBJECTS.flatMap(s => s.units.filter(inGrade)).filter(u => weak(u.id).lv >= 2).sort(weakFirst).slice(0, 3);
+  const wrong = Object.keys(p.miss).filter(id => QS[id])
+    .map(id => ({q: QS[id], n: p.miss[id].reduce((a, b) => a + (b || 0), 0), t: topMiss(QS[id])}))
+    .filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3);
+  return {p, t, w, start, us, wrong, hasLog: Object.keys(p.log).length > 0};
+}
+const shortD = d => d.slice(5).replace('-', '/');
+function reportText(d) {                         // 純文字，方便貼進 LINE（不用粗體、表格）
+  const {p, t, w, start, us, wrong} = d, L = [];
+  L.push('📊 知識星航・家長週報', `孩子：${DB.cur}`, `期間：${shortD(start)}～${shortD(t)}（近 7 天）`, '────────');
+  L.push(`練習：${w.n} 題（${w.active} / 7 天有練習）`, `答對率：${w.n ? Math.round(w.acc * 100) + '%' : '—'}`, `練習時間：約 ${w.mins} 分鐘`, '────────');
+  L.push('最弱 3 章：');
+  L.push(...(us.length ? us.map((u, i) => { const x = weak(u.id); return `${i + 1}. ${subj(u.sid).name}・${u.t}：最近答對 ${pct(x)}%（${x.n} 次）`; }) : ['目前沒有明顯比較弱的章節 👍']));
+  L.push('────────', '錯最多的題目（累計）：');
+  L.push(...(wrong.length ? wrong.map((x, i) => `${i + 1}. ${x.q.q}　錯選「${x.t ? x.t.opt : '—'}」${x.n} 次`) : ['還沒有錯題紀錄']));
+  L.push('────────', `累計練習 ${p.done} 題，答對 ${p.right} 題（${p.done ? Math.round(p.right / p.done * 100) : 0}%）`);
+  if (!d.hasLog) L.push('（每日紀錄是這次更新後才開始記錄，會慢慢累積）');
+  return L.join('\n');
+}
+function viewReport() {
+  const d = reportData(), {p, w, us, wrong} = d, acc = w.n ? Math.round(w.acc * 100) : 0;
+  app.innerHTML = `<a class="back" href="#/me">← 回「我的」</a><h1>📊 家長週報</h1>
+    <p class="mute sm">近 7 天（${md5(d.start)} ～ ${md5(d.t)}）的練習狀況。數字和「我的」頁用的是同一份紀錄。</p>
+    <div class="rpt"><div><b>${w.n}</b><small>練習題數</small></div><div><b>${w.n ? acc + '%' : '—'}</b><small>答對率</small></div><div><b>${w.mins}</b><small>約幾分鐘</small></div><div><b>${w.active}/7</b><small>練習天數</small></div></div>
+    ${d.hasLog ? '' : '<p class="mute sm">還沒有每日紀錄。這個功能是這次更新後才開始記錄，之後會慢慢累積。</p>'}
+    <h2>最弱 3 章</h2><div class="panel">${us.length ? us.map(u => { const x = weak(u.id); return `<a class="rptrow" href="#/u/${u.id}"><span><b>${esc(u.t)}</b><small>${esc(subj(u.sid).name)}</small></span><em class="wk ${x.cls}">${x.label}</em><small>最近 ${x.n} 次答對 ${pct(x)}%</small></a>`; }).join('') : '<p class="mute">目前沒有明顯比較弱的章節 👍</p>'}</div>
+    <h2>錯最多的題目（累計）</h2><div class="panel">${wrong.length ? `<ul class="wl">${wrong.map(x => `<li><div>${esc(x.q.q)}</div><div class="miss">錯選「<b>${esc(x.t ? x.t.opt : '—')}</b>」${x.n} 次${x.t ? `<br><span class="sm">為什麼不對：${esc(x.t.why)}</span>` : ''}</div></li>`).join('')}</ul>` : '<p class="mute">還沒有錯題紀錄。</p>'}</div>
+    <h2>可以傳給家人的文字</h2><div class="panel"><pre class="rptx" id="rtx">${esc(reportText(d))}</pre><div class="row c"><button class="btn" id="cpy">📋 複製文字（貼到 LINE）</button></div><p class="mute sm" id="cpm" aria-live="polite"></p></div>
+    <p class="mute sm">累計：練習 ${p.done} 題，答對 ${p.right} 題。</p>`;
+  $('#cpy').onclick = () => {
+    const txt = reportText(d), msg = $('#cpm');
+    const fallback = () => {
+      const ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove();
+      msg.textContent = ok ? '✔ 已複製，可以直接貼到 LINE' : '複製失敗，請長按上面的文字手動複製';
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(() => { msg.textContent = '✔ 已複製，可以直接貼到 LINE'; }, fallback);
+    else fallback();
+  };
+}
+
+/* 30 秒教學：用一題示範「選 → 確定作答 → 看說明 → 下一題」。每一步都要自己按，看完就略過或完成，DB.tut 記下來 */
+function tutorial(force) {
+  if (window.__fast && !force) return;            // 自動試玩時不擋畫面
+  const Q = {q: '2 + 3 × 4 = ?', o: [
+    {t: '20', ok: 0, why: '先算 2 + 3 得 5，再乘 4，得 20。忘了「先乘除、後加減」，所以錯。'},
+    {t: '14', ok: 1, why: '先算 3 × 4 = 12，再加 2，得 14。乘除要先算，這個答案正確。'},
+    {t: '24', ok: 0, why: '把加號當成乘號，算成 2 × 3 × 4。加號要最後才算，所以錯。'}]};
+  const ov = document.createElement('div'); ov.className = 'ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', '30 秒教學');
+  document.body.appendChild(ov);
+  let pick = -1, step = 0;                          // step：0 選答案、2 看說明、3 完成
+  const finish = () => { DB.tut = 1; save(); ov.remove(); };
+  const labels = ['① 選答案', '② 確定作答', '③ 看說明', '④ 下一題'];
+  const draw = () => {
+    const cur = step === 0 ? 0 : step === 2 ? 2 : 3;
+    const head = `<div class="tutst">${labels.map((s, i) => `<span class="${i === cur ? 'on' : i < cur ? 'done' : ''}">${s}</span>`).join('')}</div>`;
+    let body;
+    if (step < 3) {
+      body = `<p class="tutm">${step === 0 ? '先點一個答案，選好會變色，還可以改。' : '每個選項為什麼對、為什麼錯，都寫在選項下面。看完再按「下一題」。'}</p>
+        <div class="tutq">${esc(Q.q)}</div>` + Q.o.map((o, i) => {
+          const cls = step === 0 ? (pick === i ? 'sel' : '') : (o.ok ? 'right' : pick === i ? 'wrong mine' : '');
+          return `<button class="opt ${cls}" data-i="${i}" ${step === 0 ? '' : 'disabled'}><span class="k">${'ABC'[i]}</span><span class="ot">${esc(o.t)}${step === 2 ? `<span class="why"><b>${o.ok ? '✔ 正確' : '✘ 不對'}</b>：${esc(o.why)}</span>` : ''}</span></button>`;
+        }).join('') +
+        `<div class="row c">${step === 0 ? `<button class="btn" id="tcf" ${pick < 0 ? 'disabled' : ''}>${pick < 0 ? '先選一個答案' : '確定作答 ✔'}</button>` : '<button class="btn" id="tnx">下一題 →</button>'}</div>`;
+    } else {
+      body = `<div class="big">🎉</div><h2>教學完成！</h2><p class="mute">以後每一題都是這樣：<b>選 → 確定作答 → 看說明 → 下一題</b>。答錯也沒關係，看懂說明，錯題本會幫你複習。</p><div class="row c"><button class="btn" id="tdone">開始冒險 🚀</button></div>`;
+    }
+    ov.innerHTML = `<div class="ovbox wide tut"><div class="dmas">🧭</div><h2>30 秒教學</h2>${head}${body}<p class="c"><button class="linkish" id="tskip">略過教學</button></p></div>`;
+  };
+  ov.onclick = e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.id === 'tskip' || t.id === 'tdone') return finish();
+    if (t.classList.contains('opt') && step === 0) { pick = +t.dataset.i; sfx.tap(); return draw(); }
+    if (t.id === 'tcf' && step === 0 && pick >= 0) { step = 2; sfx.ok(); return draw(); }
+    if (t.id === 'tnx' && step === 2) { step = 3; return draw(); }
+  };
+  draw();
 }
 
 /* ---------- 路由 ---------- */
 function route() {
   RUN++; stopTimer(); document.onkeydown = null;
   const [, r, a, b] = location.hash.split('/');
-  const nav = ['s', 'u', 'play', 'mix', 'learn', 'quiz', 'sprint', 'today'].includes(r) ? 'home' : ['train', 'exam'].includes(r) ? 'review' : (r || 'home');
+  const nav = ['s', 'u', 'play', 'mix', 'learn', 'quiz', 'sprint', 'today'].includes(r) ? 'home' : ['train', 'exam'].includes(r) ? 'review' : r === 'report' ? 'me' : (r || 'home');
   $$('[data-nav]').forEach(n => { const on = n.dataset.nav === nav; n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   document.body.classList.toggle('playing', ['play', 'learn', 'quiz', 'mix', 'train', 'today'].includes(r) || (r === 'exam' && a === 'go'));
   window.__repark = null;
@@ -1461,7 +1585,7 @@ function route() {
   else if (r === 'mix') viewMix(a); else if (r === 'sprint') viewSprint(); else if (r === 'duel') viewDuel();
   else if (r === 'review') viewReview(a); else if (r === 'train') viewTrain(decodeURIComponent(a || '').split(','));
   else if (r === 'today') runToday(); else if (r === 'exam') viewExam(a, b);
-  else if (r === 'codex') viewCodex(a); else if (r === 'wrong') viewWrong(); else if (r === 'me') viewMe(); else viewHome();
+  else if (r === 'codex') viewCodex(a); else if (r === 'wrong') viewWrong(); else if (r === 'me') viewMe(); else if (r === 'report') viewReport(); else viewHome();
   window.scrollTo(0, 0);
 }
 app.addEventListener('click', e => {
@@ -1475,12 +1599,13 @@ const sndSync = () => { sndBtn.textContent = DB.mute ? '🔇' : '🔊'; };
 sndBtn.onclick = () => { DB.mute = !DB.mute; save(); sndSync(); if (!DB.mute) sfx.tap(); };
 sndSync();
 window.addEventListener('hashchange', route);
+window.__db = () => DB;                          // 給自動試玩讀寫目前的存檔（同一個物件，改完會被下一次 save() 寫入）
 let rz = null, lastW = innerWidth;
 window.addEventListener('resize', () => { if (Math.abs(innerWidth - lastW) < 2) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(() => { if (window.__repark) window.__repark(); }, 200); });
 
 /* ---------- 第一次登艦：取名字、選年級、看懂玩法 ---------- */
 function onboard() {
-  const ov = document.createElement('div'); ov.className = 'ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  const ov = document.createElement('div'); ov.className = 'ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', '歡迎登艦');
   ov.innerHTML = `<div class="ovbox"><div class="dmas">🚀</div><h1>歡迎登艦，新任艦長！</h1>
     <p class="mute">知識星系被「遺忘迷霧」籠罩了。駕駛太空船降落每顆星球，完成三個關卡把它點亮：</p>
     <div class="how"><div><b>📡</b>探索<small>動手做實驗<br>收集知識碎片</small></div><div><b>🎮</b>試煉<small>小遊戲<br>加深印象</small></div><div><b>👾</b>Boss<small>用學到的知識<br>打敗迷霧獸</small></div></div>
@@ -1495,13 +1620,13 @@ function onboard() {
       if (!DB.profiles[n]) { DB.profiles[n] = DB.profiles[DB.cur] || blank(); const rest = {}; Object.keys(DB.profiles).forEach(k => { if (k !== DB.cur) rest[k] = DB.profiles[k]; }); DB.profiles = rest; }
       DB.cur = n;
     }
-    DB.seen = 1; save(); ov.remove(); sfx.win(); route();
+    DB.seen = 1; save(); ov.remove(); sfx.win(); route(); if (!DB.tut) tutorial();
   };
   setTimeout(() => { const i = $('#obn', ov); if (i && innerWidth > 640) i.focus(); }, 50);
 }
 loadBank().then(() => {
   $('#bankInfo').textContent = `${Object.keys(UNITS).length} 顆星球・${Object.keys(LABS).length} 個互動實驗室・${Object.keys(QS).length} 題・最後更新 ${META.updated || ''}`;
-  P(); save(); route();
-  if (!DB.seen) onboard();
+  P(); save(); applySettings(); route();
+  if (!DB.seen) onboard(); else if (!DB.tut) tutorial();
 }).catch(err => { app.innerHTML = '<p class="loading">載入失敗，請重新整理頁面。<br><span class="sm">' + esc(err.message) + '</span></p>'; });
 })();

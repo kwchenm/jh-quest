@@ -629,3 +629,42 @@ details.chf[open] summary{border-color:var(--acc)}
 .rwl li small{display:block; color:var(--mute)} .rwl.log li{font-size:.88rem}
 .rpar{margin-top:10px} .rpar summary{cursor:pointer; font-weight:700}
 .dadbox{margin:12px 0}
+
+/* ---------- 提示詞 5：家長週報、備份提醒、設定、30 秒教學、觸控與平板 ---------- */
+.rpt{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:10px 0}
+.rpt div{background:var(--card2); border:1px solid var(--line); border-radius:14px; padding:10px 6px; text-align:center}
+.rpt b{display:block; font-size:1.5rem; color:var(--acc)} .rpt small{color:var(--mute); font-size:.8rem}
+.rptrow{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px; border-radius:12px; background:var(--card2); margin-bottom:6px; color:var(--txt)}
+.rptrow span{flex:1; min-width:140px} .rptrow small{display:block; color:var(--mute); font-size:.8rem}
+.rptx{white-space:pre-wrap; word-break:break-word; background:#0b1026; border:1px solid var(--line); border-radius:12px; padding:12px; font-size:.9rem; line-height:1.6; font-family:inherit}
+.bkup{border-color:#fbbf24; background:#2a2410}
+.setp .srow{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:8px 0}
+.setp input[type=range]{flex:1; min-width:160px; accent-color:var(--acc)}
+.linkish{background:none; border:0; color:var(--mute); text-decoration:underline; font-size:.9rem; padding:8px}
+.tut .tutst{display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:6px 0 10px}
+.tut .tutst span{padding:4px 10px; border-radius:999px; background:var(--card2); color:var(--mute); font-size:.85rem}
+.tut .tutst span.on{background:var(--acc); color:#1a1a2e; font-weight:700} .tut .tutst span.done{color:var(--ok)}
+.tut .tutm{color:var(--txt); margin:4px 0 10px}
+.tut .tutq{font-size:1.25rem; font-weight:800; margin:6px 0 10px}
+.tut .opt{width:100%; margin-bottom:8px}
+.tut .opt .ot{display:block; flex:1}
+.tut .opt .why{display:block; margin-top:6px; font-size:.9rem; color:var(--mute)}
+
+/* 觸控：按鈕與選項至少 48px（只在觸控裝置上生效，滑鼠版面不變） */
+@media (pointer:coarse){
+  button,.btn,.opt,.chip,a.chip,.corerow,.chrow,.shipb,.rptrow,.linkish{min-height:48px}
+  .btn{padding:12px 20px}
+  .chip{min-width:48px}
+}
+/* 平板橫向：版面加寬，兩欄排列 */
+@media (min-width:900px) and (orientation:landscape) and (pointer:coarse){
+  main{max-width:1180px}
+  .stage,.quiz,.duel{max-width:960px}
+  .path{max-width:820px}
+  .node{max-width:520px}
+  .opt{font-size:1.1rem}
+  .rpt{grid-template-columns:repeat(4,1fr)}
+  .hangar{display:grid; grid-template-columns:repeat(4,1fr)}
+}
+/* 減少動態效果：系統設定，或在「我的」頁開啟 */
+body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}

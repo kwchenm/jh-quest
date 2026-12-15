@@ -1,0 +1,16 @@
+{
+  "name": "國中知識星航｜動手玩的全科學習遊戲",
+  "short_name": "知識星航",
+  "description": "國中七～九年級全科學習遊戲：駕駛太空船降落星球，動手做實驗、收集知識碎片、打敗迷霧獸。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1026",
+  "theme_color": "#0b1026",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

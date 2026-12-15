@@ -1,0 +1,70 @@
+// 每週統計與備份合併（js/sync.js）的測試：node scripts/test-sync.mjs
+// 涵蓋：7 天範圍邊界、跨月跨年、合併取大值與聯集、不改動原物件、舊存檔沒有新欄位也能合併
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const sb = {}; vm.createContext(sb); sb.globalThis = sb;
+for (const f of ['srs', 'sync']) vm.runInContext(readFileSync(new URL(`../js/${f}.js`, import.meta.url), 'utf8'), sb);
+const S = sb.SYNC;
+let fails = 0, n = 0;
+const canon = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : Array.isArray(v) ? v.map(canon) : v);   // 物件的鍵順序不影響比較
+const eq = (got, want, name) => { n++; const g = JSON.stringify(canon(got)), w = JSON.stringify(canon(want)); if (g !== w) { fails++; console.error(`✘ ${name}\n   得到 ${g}\n   應為 ${w}`); } };
+
+// 每週統計：today 往前 7 天（含今天）
+const T = '2026-12-14';
+const log = {
+  '2026-12-14': {n: 10, right: 8, mins: 5},   // 今天
+  '2026-12-08': {n: 5, right: 5, mins: 2},    // 6 天前：算在內
+  '2026-12-07': {n: 99, right: 0, mins: 99},  // 7 天前：不算
+  '2026-12-15': {n: 50, right: 50, mins: 50}, // 未來：不算
+};
+eq(S.weekStats(log, T), {n: 15, right: 13, mins: 7, acc: 13 / 15, active: 2}, '最近 7 天加總（含今天、不含 7 天前與未來）');
+eq(S.weekStats({}, T), {n: 0, right: 0, mins: 0, acc: 0, active: 0}, '沒有紀錄');
+eq(S.weekStats({'2026-12-13': {n: 4, right: 1, mins: 1.4}}, T).mins, 1, '分鐘四捨五入');
+eq(S.weekStats({'2026-12-31': {n: 3, right: 3, mins: 0}}, '2027-01-03').n, 3, '跨年也算在 7 天內');
+eq(S.weekStats({'2026-11-28': {n: 3, right: 3, mins: 0}}, '2026-12-03').n, 3, '跨月也算在 7 天內');
+eq(S.weekStats({'2026-12-14': {n: 0, right: 0, mins: 0}}, T).active, 0, '有紀錄但 0 題：不算活躍天');
+
+// 合併：數字取大、紀錄取聯集
+const A = {xp: 100, coins: 50, done: 20, right: 15, streak: 3, lastDay: '2026-12-10', core: {ma7a1: {e: 1, g: 0, b: 0}}, wrong: {x: 2}, best: {sprint7: 5},
+  ships: ['🚀'], ship: '🛸', ust: {ma7a1: {n: 12, r: 9, h: '1111'}}, srs: {x: {box: 2, due: '2026-12-16'}}, miss: {x: [1, 0, 0]},
+  t10: {d: '2026-12-10', n: 3}, daily: {d: '2026-12-14', t10: 1, got: {t10: 1}}, mast: {ma7a1: '2026-12-01'},
+  hist: {ma7a1: {'2026-12-14': [5, 4]}}, log: {'2026-12-14': {n: 5, right: 4, mins: 3}}, rewards: {list: [{id: 'r1', name: '電影', cost: 100}], log: [{d: '2026-12-10', name: '電影', cost: 100}], pin: 'h1'}, shields: 1};
+const B = {xp: 150, coins: 20, done: 18, right: 17, streak: 5, lastDay: '2026-12-12', core: {ma7a1: {e: 0, g: 1, b: 0}, bi7a3: {e: 1, g: 1, b: 1}}, wrong: {x: 1, y: 2},
+  best: {sprint7: 3}, ships: ['🛸', '🦄'], ship: '🦄', ust: {ma7a1: {n: 20, r: 18, h: '11111111'}, bi7a3: {n: 4, r: 4, h: '1111'}},
+  srs: {x: {box: 1, due: '2026-12-14'}, y: {box: 3, due: '2026-12-20'}}, miss: {x: [0, 2, 0]}, t10: {d: '2026-12-12', n: 5},
+  daily: {d: '2026-12-14', t10: 0, rev: 2, got: {rev: 1}}, mast: {bi7a3: '2026-12-05', ma7a1: '2026-11-30'},
+  hist: {ma7a1: {'2026-12-14': [3, 1]}}, log: {'2026-12-14': {n: 2, right: 2, mins: 9}}, rewards: {list: [{id: 'r2', name: '冰淇淋', cost: 30}], log: [{d: '2026-12-11', name: '冰淇淋', cost: 30}], pin: ''}, shields: 2};
+const snapA = JSON.stringify(A), snapB = JSON.stringify(B);
+const M = S.mergeProfile(A, B);
+eq([JSON.stringify(A) === snapA, JSON.stringify(B) === snapB], [true, true], '合併不改動原物件');
+eq([M.xp, M.coins, M.done, M.right, M.streak, M.shields], [150, 50, 20, 17, 5, 2], '數字取較大值');
+eq(M.lastDay, '2026-12-12', '日期取較晚的');
+eq(M.ships.sort(), ['🦄', '🚀', '🛸'].sort(), '太空船取聯集');
+eq(M.ship, '🛸', '目前使用中的太空船保留這台裝置的');
+eq(M.core, {ma7a1: {e: 1, g: 1, b: 0}, bi7a3: {e: 1, g: 1, b: 1}}, '能量核心取聯集（任一邊有就算）');
+eq(M.wrong, {x: 2, y: 2}, '錯題取聯集，次數取大');
+eq(M.ust.ma7a1.n, 20, '章節作答取次數較多的那一份');
+eq(M.ust.bi7a3.n, 4, '只有匯入那邊有的章節也保留');
+eq(M.srs.x, {box: 2, due: '2026-12-16'}, '複習卡取較晚到期的那張');
+eq(M.srs.y.box, 3, '只有一邊有的複習卡保留');
+eq(M.miss.x, [1, 2, 0], '錯誤選項次數逐格取大');
+eq(M.mast, {bi7a3: '2026-12-05', ma7a1: '2026-11-30'}, '精熟日期取較早的，不會被收回');
+eq(M.hist.ma7a1, {'2026-12-14': [5, 4]}, '每日作答取較大值');
+eq(M.log['2026-12-14'], {n: 5, right: 4, mins: 9}, '每日練習紀錄逐欄取大');
+eq(M.daily, {d: '2026-12-14', t10: 1, rev: 2, lit: 0, right: 0, boss: 0, game: 0, dadWin: 0, got: {rev: 1, t10: 1}}, '同一天的每日任務合併');
+eq(M.rewards.list.map(r => r.name).sort(), ['冰淇淋', '電影'], '獎勵清單取聯集');
+eq(M.rewards.log.length, 2, '兌換紀錄取聯集並按日期排序');
+eq(M.rewards.log[0].d, '2026-12-11', '兌換紀錄新的在前');
+eq(M.rewards.pin, 'h1', '家長密碼保留已經設定的那一份');
+eq(M.t10, {d: '2026-12-12', n: 5}, '今日 10 分鐘取較晚的日期與較大的天數');
+
+// 舊存檔（沒有新欄位）也能合併，不會噴錯
+const old = {xp: 10, wrong: {a: 2}, core: {ma7a1: {b: 1}}};
+const M2 = S.mergeProfile(old, {xp: 5, wrong: {}});
+eq([M2.xp, M2.wrong, M2.core.ma7a1, M2.log, M2.rewards], [10, {a: 2}, {e: 0, g: 0, b: 1}, {}, {list: [], log: [], pin: ''}], '舊存檔與缺欄位的存檔也能合併');
+eq(S.mergeProfile({}, {}).mast, {}, '兩邊都是空的');
+eq(S.mergeProfile(undefined, B).xp, 150, '沒有本機存檔時直接採用匯入的');
+
+if (fails) { console.error(`\n${fails} / ${n} 項失敗`); process.exit(1); }
+console.log(`OK：每週統計與備份合併 ${n} 項測試全部通過。`);

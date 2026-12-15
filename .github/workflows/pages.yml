@@ -30,10 +30,17 @@ jobs:
         run: node scripts/test-srs.mjs
       - name: 學習習慣測試（護盾、進步幅度、自適應難度、稱號）
         run: node scripts/test-habit.mjs
+      - name: 每週統計與備份合併測試
+        run: node scripts/test-sync.mjs
       - name: 整理要發布的檔案
         run: |
           mkdir _site
-          cp -r index.html css js data _site/
+          cp -r index.html css js data icons sw.js manifest.webmanifest _site/
+          # 版本號換成 commit 短碼：瀏覽器拿到新檔案，離線快取也跟著換新
+          SHA=$(echo "$GITHUB_SHA" | cut -c1-8)
+          sed -i "s/?v=[0-9a-zA-Z]*/?v=$SHA/g" _site/index.html
+          sed -i "s/__BUILD__/$SHA/" _site/sw.js
+          grep -c "?v=$SHA" _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
