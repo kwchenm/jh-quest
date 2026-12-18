@@ -380,7 +380,8 @@ window.__rpgOne = async () => {
     window.__fast = true;
   } catch (e) { if (e instanceof Stop) errs.push(e.message); else throw e; }
   finally {
-    delete DBm().profiles[name]; DBm().cur = was; if (typeof save === 'function') save();
+    delete DBm().profiles[name]; DBm().cur = was;
+    localStorage.setItem('jhq-v1', JSON.stringify(DBm()));   // 和 app.js 的 save() 一樣寫回（app.js 包在函式裡，這裡叫不到 save）
     window.__fast = false; location.hash = '#/';
   }
   return {ok: !errs.length, errs};
