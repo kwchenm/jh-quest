@@ -670,6 +670,13 @@ details.chf[open] summary{border-color:var(--acc)}
 body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
 
 /* ---------- RPG 成長系統 ---------- */
+/* 戰鬥：HP 數字、修復與大招按鈕、發動的效果、掉落 */
+.hpn{color:var(--mute); font-size:.78rem; font-variant-numeric:tabular-nums}
+.skb.ult{background:linear-gradient(90deg,#f59e0b66 var(--ch,0%),var(--card2) var(--ch,0%))}
+.skb.ult.ready{background:linear-gradient(135deg,#ffd166,#f97316); color:#2a1600; font-weight:800; opacity:1; animation:pulse 1.2s infinite}
+.rfx{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px}
+.rfx span{padding:3px 10px; border-radius:999px; background:#2a2410; border:1px solid #fbbf24aa; font-size:.85rem}
+.drop{color:var(--acc); font-weight:700}
 /* 艦長升級彈窗 */
 .lvup .lvbox{position:relative; overflow:hidden; border-color:var(--acc); box-shadow:0 0 40px #ffd16655}
 .lvburst{position:absolute; inset:-50%; background:repeating-conic-gradient(#ffd16622 0 10deg,transparent 10deg 20deg); animation:spin 14s linear infinite; pointer-events:none}

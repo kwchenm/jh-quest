@@ -50,6 +50,8 @@ async function loadBank() {
   });
 }
 const subj = id => SUBJECTS.find(s => s.id === id);
+const subjName = sid => (subj(sid) || {}).name || sid, subjIcon = sid => (subj(sid) || {}).icon || '🔮';
+const dropHTML = (sid, n) => `<p class="drop">🔮 掉落：${subjIcon(sid)} ${esc(subjName(sid))}星核 ×${n}</p>`;
 
 /* ---------- 存檔（localStorage，多人） ---------- */
 const KEY = 'jhq-v1';
@@ -131,8 +133,8 @@ const isGold = uid => !!P().mast[uid];
 const mastCount = () => Object.keys(P().mast).filter(id => UNITS[id]).length;
 function checkMast(uid, quiet) {
   const p = P(); if (!UNITS[uid] || p.mast[uid] || !mastered(uid)) return false;
-  p.mast[uid] = today(); save();
-  if (!quiet) { bump('lit'); const t = HABIT.titleOf(mastCount()); later(() => toast(`🏅 精熟「${UNITS[uid].t}」！解鎖一張${cardOf(uid).r[1]}圖鑑卡` + (t.n && t.n === mastCount() ? `・新稱號「${t.name}」` : '')), 800); }
+  p.mast[uid] = today(); const got = RPG.drop(p.rpg, UNITS[uid].sid, RPG.DROP.mast); save();   // 精熟一章：掉落那一科的星核
+  if (!quiet) { bump('lit'); const t = HABIT.titleOf(mastCount()); later(() => toast(`🏅 精熟「${UNITS[uid].t}」！解鎖一張${cardOf(uid).r[1]}圖鑑卡` + (t.n && t.n === mastCount() ? `・新稱號「${t.name}」` : '') + `・🔮 ${subjName(UNITS[uid].sid)}星核 +${got}`), 800); }
   return true;
 }
 const syncMast = () => { Object.keys(UNITS).forEach(id => checkMast(id, true)); };   // 舊存檔已經很穩的章節：直接補記，不跳通知
@@ -360,7 +362,7 @@ function finish(x) {
     <h1>${x.lost ? '迷霧獸逃走了…' : n === 3 && x.got.length ? '星球完全點亮了！🎉' : x.got.length ? '取得能量核心！' : '任務完成！'}</h1>
     <div class="big">${starRow(n)}</div>
     ${x.got.length ? `<p>新取得：${x.got.map(k => NAME[k] + '核心').join('、')}</p>` : ''}
-    <p>本次獲得　經驗 <b>+${x.gain.xp}</b>　星塵 <b>+${x.gain.coins} ✨</b></p>
+    <p>本次獲得　經驗 <b>+${x.gain.xp}</b>　星塵 <b>+${x.gain.coins} ✨</b></p>${x.drop ? dropHTML(u.sid, x.drop) : ''}
     ${x.lost ? say(x.s, `別灰心！輸了不會扣你的星塵，一顆都沒少。先用${weak(u.id).wr ? `錯題本裡這一章的 ${weak(u.id).wr} 題` : '這一章的題目'}練一次，把容易搞混的地方弄懂，再回來挑戰，一定打得贏。`) : ''}
     <div class="row c">${x.lost ? `<a class="btn" href="#/train/${u.id}">🎯 用錯題練一次，再挑戰</a><a class="btn ghost" href="#/play/${u.id}/b">直接再戰一次 👾</a><a class="btn ghost" href="#/play/${u.id}/e">先去探索 📡</a>`
       : np ? `<a class="btn" href="#/play/${u.id}/${np}">下一關：${NAME[np]}</a>`
@@ -794,18 +796,22 @@ let timerId = null;
 const stopTimer = () => { if (timerId) { clearInterval(timerId); timerId = null; } };
 const FOES = ['👾', '🐙', '👹', '🤖', '🦑', '👻', '🦂', '🕷️'];
 function battle(box, cfg, done) {
-  const H = cfg.hearts || 3, TR = !!cfg.train, pool = cfg.order ? cfg.qs.slice() : shuffle(cfg.qs);   // TR：弱點特訓（不會輸，題目全部做完）
-  const total = cfg.timer || TR ? pool.length : Math.min(pool.length, (cfg.n || 8) + H - 1);  // 每題只問一次
-  const K = cfg.timer || TR ? Infinity : Math.max(1, total - (H - 1)), dmg = 100 / K;            // 打倒迷霧獸需要命中 K 次
-  let queue = pool.slice(0, total), cur = null, locked = true, over = false, paused = false;
-  const st = {hp: 100, dealt: 0, hearts: H, combo: 0, maxCombo: 0, right: 0, total: 0, asked: 0, log: [], scan: cfg.timer || TR ? 0 : 1, shield: cfg.timer || TR ? 0 : 1, shieldOn: false, kills: 0, left: cfg.timer || 0};
+  const H0 = cfg.hearts || 3, TR = !!cfg.train, pool = cfg.order ? cfg.qs.slice() : shuffle(cfg.qs);   // TR：弱點特訓（不會輸，題目全部做完）
+  const FIGHT = !cfg.timer && !TR, S = FIGHT ? RPG.stats(P().rpg, P().ship) : null, H = H0 + (S ? S.hearts : 0);   // FIGHT：有愛心的戰鬥（Boss、守護者、錯題復仇戰）才套用艦長的 RPG 能力；H 加上太空船與「能量護盾」的愛心
+  const total = FIGHT ? Math.min(pool.length, (cfg.n || 8) + H0 - 1) : pool.length;
+  const K = FIGHT ? Math.max(1, total - (H0 - 1)) : Infinity;                // 打倒迷霧獸需要 K 次一般命中（HP ＝ K × 100）；照原本的愛心數算，多出來的愛心不會讓迷霧獸變弱
+  let queue = FIGHT ? pool.slice() : pool.slice(0, total), cur = null, locked = true, over = false, paused = false;   // 有愛心的戰鬥把整個題庫排進去：被護盾、被動擋下的答錯，後面還有題目接著問
+  const redo = new Set();                                                     // 題目都問完了迷霧獸還沒倒下：剛才答錯的題目各再問一次
+  const retry = () => [...new Set(st.log.filter(l => !l.ok).map(l => l.q))].filter(q => !redo.has(q));
+  const won = () => RPG.beat(st, K);              // 打倒迷霧獸：傷害夠了，而且答對不少於答錯（升級後亂點也不能贏；規則在 js/rpg.js）
+  const st = {hp: 100, dealt: 0, hearts: H, max: H, combo: 0, maxCombo: 0, right: 0, total: 0, asked: 0, log: [], scan: 0, shield: 0, shieldOn: false, heal: 0, kills: 0, left: cfg.timer || 0, ...(S ? RPG.battleInit(S) : {})};
   const CH = TR ? (cfg.chapters || []).map(uid => ({uid, n: queue.filter(q => q.uid === uid).length, r: 0})).filter(c => c.n) : [];
   const Q = s => box.querySelector(s);
   const top = TR ? `<div class="foe fogs" id="foe">${CH.map(c => `<div class="fogc" data-u="${c.uid}" style="--f:1">${planet(UNITS[c.uid])}<small>${esc(UNITS[c.uid].t)}</small><em>0 / ${c.n}</em></div>`).join('')}</div>`
-    : `<div class="foe" id="foe"><div class="fe" id="fe">${cfg.e}</div><div class="finfo"><div class="fname">${esc(cfg.name)}</div>${cfg.timer ? `<div class="timer" id="tm">${st.left}</div>` : '<div class="hpb"><i id="hp"></i></div>'}</div></div>`;
+    : `<div class="foe" id="foe"><div class="fe" id="fe">${cfg.e}</div><div class="finfo"><div class="fname">${esc(cfg.name)}</div>${cfg.timer ? `<div class="timer" id="tm">${st.left}</div>` : '<div class="hpb"><i id="hp"></i></div><small class="hpn" id="hpn"></small>'}</div></div>`;
   box.innerHTML = `<div class="bt${TR ? ' train' : ''}" id="bt">${top}
     <div class="beam" id="beam"></div>
-    <div class="mebar"><span class="me">${P().ship}</span><span id="hearts"></span><span class="combo" id="combo"></span><span class="skills">${cfg.timer ? '<b id="kills"></b>' : TR ? '' : '<button class="skb" id="sk1"></button><button class="skb" id="sk2"></button>'}</span></div>
+    <div class="mebar"><span class="me">${P().ship}</span><span id="hearts"></span><span class="combo" id="combo"></span><span class="skills">${cfg.timer ? '<b id="kills"></b>' : TR ? '' : '<button class="skb" id="sk1"></button><button class="skb" id="sk2"></button>' + (S.heal ? '<button class="skb" id="sk3"></button>' : '') + (S.ult ? '<button class="skb ult" id="sk4"></button>' : '')}</span></div>
     <div id="qa"></div></div>`;
   const hud = () => {
     if (cfg.timer) Q('#kills').textContent = '擊退 ' + st.kills + ' 隻';
@@ -813,10 +819,14 @@ function battle(box, cfg, done) {
       Q('#hearts').textContent = `第 ${Math.max(1, st.asked)} / ${total} 題　答對 ${st.right}`;
       CH.forEach(c => { const el = Q(`.fogc[data-u="${c.uid}"]`); el.style.setProperty('--f', (1 - c.r / c.n).toFixed(2)); $('em', el).textContent = c.r + ' / ' + c.n; });
     } else {
-      st.hp = Math.max(0, 100 * (1 - st.dealt / K)); Q('#hp').style.width = st.hp + '%';
-      Q('#hearts').textContent = '❤️'.repeat(Math.max(0, st.hearts)) + '🖤'.repeat(H - Math.max(0, st.hearts));
+      st.hp = Math.max(0, 100 * (1 - st.dealt / K)); Q('#hp').style.width = st.hp + '%'; Q('#hpn').textContent = `HP ${Math.max(0, Math.round((K - st.dealt) * 100))} / ${K * 100}`;
+      Q('#hearts').textContent = '❤️'.repeat(Math.max(0, st.hearts)) + '🖤'.repeat(Math.max(0, H - Math.max(0, st.hearts)));
       Q('#sk1').textContent = '🔍 掃描 ×' + st.scan; Q('#sk1').disabled = !st.scan || locked;
       Q('#sk2').textContent = st.shieldOn ? '🛡️ 護盾啟動中' : '🛡️ 護盾 ×' + st.shield; Q('#sk2').disabled = !st.shield || st.shieldOn;
+      const s3 = Q('#sk3'); if (s3) { s3.textContent = '❤️ 修復 ×' + st.heal; s3.disabled = !st.heal || st.hearts >= H || st.hearts <= 0; }
+      const s4 = Q('#sk4'); if (s4) { const nm = S.ultMul > 2.5 ? '🌌 銀河砲' : '💥 超新星砲';      // 大招：答對會充能，滿了才能發射
+        s4.textContent = st.armed ? nm + '・已裝填' : st.charge >= 100 ? nm + '・發射！' : `${nm} ${Math.floor(st.charge)}%`; s4.disabled = st.armed || st.charge < 100;
+        s4.classList.toggle('ready', !st.armed && st.charge >= 100); s4.style.setProperty('--ch', Math.floor(st.charge) + '%'); }
     }
     Q('#combo').textContent = st.combo > 1 ? '🔥 連擊 ×' + st.combo : '';
   };
@@ -825,15 +835,16 @@ function battle(box, cfg, done) {
   const pop = t => { const d = document.createElement('span'); d.className = 'dmg'; d.textContent = t; Q('#foe').appendChild(d); setTimeout(() => d.remove(), 900); };
   const end = () => {
     if (over) return; over = true; locked = true; stopTimer(); document.onkeydown = null;
-    const win = cfg.timer || TR ? true : st.dealt >= K - 1e-9, boom = win && !cfg.timer && !TR;
+    const win = cfg.timer || TR ? true : won(), boom = win && !cfg.timer && !TR;
     if (boom) { Q('#foe').classList.add('dead'); sfx.boom(); }
     later(() => done({win, hearts: Math.max(0, st.hearts), right: st.right, total: st.total, maxCombo: st.maxCombo, kills: st.kills, log: st.log}), boom ? 950 : 350);
   };
   const ask = () => {
     if (over) return;
     paused = false;
-    if (cfg.timer ? st.left <= 0 : (st.dealt >= K - 1e-9 || st.hearts <= 0)) return end();
-    if (!queue.length) return end();                // 題目都問過了：不會重複出題
+    if (cfg.timer ? st.left <= 0 : (won() || st.hearts <= 0)) return end();
+    if (!queue.length && FIGHT && st.hearts > 0) { const back = retry(); if (back.length) { back.forEach(q => redo.add(q)); queue = shuffle(back); toast('迷霧獸還沒倒下！剛才答錯的題目再挑戰一次 💪'); } }
+    if (!queue.length) return end();                // 題目都問過了：不會重複出題（有愛心的戰鬥會先把答錯的題目各再問一次）
     const q = queue.shift(), tf = !cfg.timer && q.wrongs.length >= 2 && Math.random() < 0.3; st.asked++;
     cur = {q, tf, pick: null}; locked = false;
     const u = cfg.tag && q.uid && UNITS[q.uid];
@@ -862,25 +873,32 @@ function battle(box, cfg, done) {
     if (q.id) record(q, ok, cur.tf ? (b.dataset.tf === '1' ? cur.cand : null) : cur.opts[+b.dataset.i]);
     st.log.push({q, ok}); st.cw = ok ? 0 : (st.cw || 0) + 1;       // cw：連續答錯幾題
     const ch = TR && CH.find(c => c.uid === q.uid); if (ch && ok) ch.r++;
-    let head;
+    let head, eff = [];                            // eff：這一題發動的技能與被動（顯示在說明上方）
     if (ok) {
-      st.right++; st.combo++; st.maxCombo = Math.max(st.maxCombo, st.combo); st.kills++; bump('right');
-      const crit = st.combo >= 3, d = Math.round(dmg * (crit ? 1.5 : 1)); st.dealt += crit ? 1.5 : 1;
+      st.right++; st.kills++; bump('right');
+      let crit, mul = 1;
+      if (FIGHT) { const h = RPG.hit(S, st, q.sid); mul = h.mul; crit = h.crit; eff = h.fx; st.dealt += mul; }   // 傷害＝火力 ×（連擊爆擊倍率）×（被動、大招加成），規則在 js/rpg.js
+      else { st.combo++; crit = st.combo >= 3; }
+      st.maxCombo = Math.max(st.maxCombo, st.combo);
       sfx.zap(); fx('beam', 'fire');
       if (TR) { fxe(Q(`.fogc[data-u="${q.uid}"]`), 'clr'); pop(st.combo >= 3 ? '🔥 連擊 ×' + st.combo : '✨ 迷霧散開'); }
-      else { fx('foe', 'hit'); pop(cfg.timer ? '💥' : crit ? '爆擊 −' + d : '−' + d); }
+      else { fx('foe', 'hit'); pop(cfg.timer ? '💥' : (crit ? '爆擊 −' : '−') + Math.round(mul * 100)); }
       if (cfg.timer) Q('#fe').textContent = FOES[st.kills % FOES.length];
       head = `<b class="ok">✔ 答對了！${TR ? '「' + esc(UNITS[q.uid] ? UNITS[q.uid].t : '') + '」的迷霧散開一些' : cfg.timer ? '擊退一隻迷霧怪' : crit ? '連擊爆擊！' : '命中！'}</b>`;
     } else {
-      st.combo = 0; sfx.no(); fx('bt', 'shake');
-      if (st.shieldOn) { st.shieldOn = false; st.dealt += 1; fx('foe', 'hit'); pop('🛡️ 反彈'); toast('🛡️ 護盾擋下攻擊，還把它反彈回去！'); } else if (!cfg.timer && !TR) st.hearts--;
-      head = TR ? '<b class="no">✘ 這題先記進錯題本，沒關係！看完說明，下次就會了。</b>' : '<b class="no">✘ 被反擊了！沒關係，看完說明就學到了 💪</b>';
+      sfx.no(); fx('bt', 'shake'); let hurt = true;
+      if (FIGHT) { const m = RPG.miss(S, st, q.sid); eff = m.fx; hurt = m.hurt;          // 依序看 🛡️ 護盾、數學驗算護盾、地理地形掩護，都沒有才扣愛心
+        if (m.reflect) { st.dealt += m.reflect; fx('foe', 'hit'); pop('🛡️ 反彈 −' + Math.round(m.reflect * 100)); } }
+      else st.combo = 0;
+      head = TR ? '<b class="no">✘ 這題先記進錯題本，沒關係！看完說明，下次就會了。</b>' : hurt ? '<b class="no">✘ 被反擊了！沒關係，看完說明就學到了 💪</b>' : '<b class="no">✘ 答錯了，但這次沒有扣愛心！看完說明就學到了 💪</b>';
     }
+    const hold = FIGHT && st.dealt >= K - 1e-9 && !won(); if (hold) st.dealt = K - 0.01;   // 傷害夠了但答錯比答對多：迷霧獸撐在 1 HP，還不會倒下
     save(); hud(); buzz(ok);
-    const fin = cfg.timer ? st.left <= 0 || !queue.length : TR ? !queue.length : st.dealt >= K - 1e-9 || st.hearts <= 0 || !queue.length;
+    const fin = cfg.timer ? st.left <= 0 || !queue.length : TR ? !queue.length : won() || st.hearts <= 0 || (!queue.length && !retry().length);
     const hint = !ok && st.cw >= 2 && st.cw % 2 === 0 && q.uid && UNITS[q.uid]
       ? `<div class="hint"><b>連錯 ${st.cw} 題了，先深呼吸 😊</b> ${st.scan && !cur.tf ? '下一題可以用「🔍 掃描」排除兩個選項，' : ''}也可以花 30 秒看一下這章的重點再繼續。<div class="row"><button class="btn ghost sm" id="h30">📖 看 30 秒重點</button></div></div>` : '';
-    Q('#after').innerHTML = note(head + why, ok) + trendHTML(q.uid) + hint;
+    const holdTip = hold ? '<div class="hint"><b>迷霧獸只剩 1 HP，還在硬撐！</b> 答對的題數要追上答錯的，才能把它打倒。</div>' : '';
+    Q('#after').innerHTML = (eff.length ? `<div class="rfx">${eff.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : '') + note(head + why, ok) + holdTip + trendHTML(q.uid) + hint;
     nextBtn(Q('#after'), fin ? '查看結果 →' : cfg.timer ? '下一隻 →' : TR ? '下一題 →' : '繼續戰鬥 →', !ok, ask);
   };
   box.onclick = e => {
@@ -892,6 +910,8 @@ function battle(box, cfg, done) {
         if (cur.pick === b) { cur.pick = null; b.classList.remove('sel'); const cf = Q('#cf'); cf.disabled = true; cf.textContent = '先選一個答案'; } } });
       sfx.tap(); return hud(); }
     if (t.id === 'sk2') { if (!st.shield || st.shieldOn) return; st.shield--; st.shieldOn = true; sfx.tap(); return hud(); }
+    if (t.id === 'sk3') { if (RPG.useHeal(st)) { sfx.ok(); pop('❤️ +1'); } return hud(); }
+    if (t.id === 'sk4') { if (RPG.fire(st)) { sfx.zap(); fx('beam', 'fire'); toast(`${S.ultMul > 2.5 ? '🌌 銀河砲' : '💥 超新星砲'}裝填完成：下一題答對，傷害 ×${S.ultMul}！`); } return hud(); }
     if (t.classList.contains('opt') && !locked && !t.disabled) { cur.pick = t; pickOpt(Q('#qa'), t); }
   };
   document.onkeydown = e => {
@@ -938,9 +958,13 @@ function stepBoss(box, x, done) {
   const byLv = (a, b) => (a.lv || 2) - (b.lv || 2);                                 // 題組裡的小題也由淺到深
   const qs = [...first.sort((a, b) => lvOf(a) - lvOf(b)).flatMap(g => g.sort(byLv)), ...cand.flat(), ...gs.flat()];   // 其餘的題目（答錯時才會用到）照「最久沒出」的順序接在後面
   briefGate(box, [x.u], {e: boss.e, t: boss.n + ' 出現了！'}, () => battle(box, {name: boss.n, e: boss.e, qs, order: true, n: 8, hearts: 3}, res => {
-    const asked = res.log.map(l => l.q.id).filter(Boolean);
+    const asked = [...new Set(res.log.map(l => l.q.id).filter(Boolean))];
     p.bq[x.u.id] = [...asked, ...hist.filter(id => !asked.includes(id))].slice(0, 60); save();
-    if (res.win) { earn(x, 20 + res.right * 3, 20 + res.hearts * 10); bump('boss'); }
+    if (res.win) {
+      earn(x, 20 + res.right * 3, 20 + Math.min(res.hearts, 3) * 10); bump('boss');   // 剩下的愛心換星塵：最多算 3 顆（升級多出來的愛心不多給）
+      const n = RPG.drop(p.rpg, x.u.sid, RPG.bossDrop(!(p.core[x.u.id] || {}).b, res.total > 0 && res.right === res.total));   // 星核：第一次打倒 2 顆、全部答對再 +1
+      if (n) { x.drop = (x.drop || 0) + n; save(); }
+    }
     done(res);
   }));
 }
@@ -949,21 +973,28 @@ function arena(cfg) {                           // 不屬於單一星球的戰�
   touchStreak(); save(); document.body.classList.add('playing');
   app.innerHTML = `<div class="stage"><div class="hud"><a href="${cfg.back}" class="hx">✕</a><b>${esc(cfg.title)}</b><span></span></div><div id="sc"></div></div>`;
   battle($('#sc'), cfg, res => {
-    const p = P(), xp = res.right * 5, coins = res.win ? 10 + res.right : 0; let extra = '';
+    const p = P(), xp = res.right * 5, coins = res.win ? 10 + res.right : 0; let extra = '', drop = '';
     if (cfg.timer) { const k = 'sprint' + DB.grade; if (res.kills > (p.best[k] || 0)) { p.best[k] = res.kills; extra = '🎉 刷新個人紀錄！'; } else extra = `個人最佳：${p.best[k] || 0} 隻`; }
-    else if (res.win) bump('boss');
-    p.xp += xp; p.coins += coins; save();
+    else if (res.win) {
+      bump('boss');
+      let sid = cfg.sid, n = 0;                    // 星核：星系守護者 1 顆（全部答對再 +1）；錯題復仇戰 1 顆（答對最多的那一科）
+      if (sid) n = RPG.DROP.guard + (res.total > 0 && res.right === res.total ? RPG.DROP.perfect : 0);
+      else if (cfg.redo) { const c = {}; res.log.forEach(l => { if (l.ok && l.q.sid) c[l.q.sid] = (c[l.q.sid] || 0) + 1; }); sid = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; n = RPG.DROP.redo; }
+      if (sid && RPG.drop(p.rpg, sid, n)) drop = dropHTML(sid, n);
+    }
+    addXP(xp); p.coins += coins; save();
     if (res.win) { sfx.win(); if (res.total && res.right / res.total >= .9) confetti(); }
     app.innerHTML = `<div class="quiz"><div class="panel result"><div class="big">${cfg.timer ? '⏱' : res.win ? '🏆' : '💫'}</div>
       <h1>${cfg.timer ? `擊退 ${res.kills} 隻迷霧怪！` : res.win ? '勝利！' : '撤退…再接再厲！'}</h1>
-      <p>答對 ${res.right} / ${res.total}　最高連擊 ${res.maxCombo}</p><p>經驗 <b>+${xp}</b>　星塵 <b>+${coins} ✨</b></p><p class="mute">${extra || (!cfg.timer && !res.win ? '輸了不會扣星塵。先去錯題本練一練，再回來挑戰！' : '')}</p>
+      <p>答對 ${res.right} / ${res.total}　最高連擊 ${res.maxCombo}</p><p>經驗 <b>+${xp}</b>　星塵 <b>+${coins} ✨</b></p>${drop}<p class="mute">${extra || (!cfg.timer && !res.win ? '輸了不會扣星塵。先去錯題本練一練，再回來挑戰！' : '')}</p>
       <div class="row c"><button class="btn" id="again">再來一次</button><a class="btn ghost" href="${cfg.back}">返回</a><a class="btn ghost" href="#/wrong">錯題本</a></div></div></div>`;
     $('#again').onclick = () => arena(cfg);
+    celebrate();
   });
 }
 function viewMix(sid) {
   const s = subj(sid); if (!s) return viewHome();
-  arena({title: s.name + '・星系守護者', back: '#/s/' + sid, name: '星系守護者', e: '🐉', qs: s.units.filter(inGrade).flatMap(u => u.all), n: 15, hearts: 4, tag: true});
+  arena({title: s.name + '・星系守護者', back: '#/s/' + sid, name: '星系守護者', e: '🐉', qs: s.units.filter(inGrade).flatMap(u => u.all), n: 15, hearts: 4, tag: true, sid});
 }
 /* 迷霧突襲／雙人對戰的出題範圍：選年級 → 選科目 →（可以只出指定章節） */
 function pickerHTML() {
@@ -1014,7 +1045,7 @@ function viewWrong() {
       return `<h2>${s.icon} ${esc(s.name)}（${by[sid].length}）</h2><div class="panel"><ul class="wl">` + by[sid].map(q =>
         `<li>${srsTag(q.id)}${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${missHTML(q)}${(q.whys || []).some(Boolean) ? `<details class="sm why2"><summary>其他選項為什麼錯？</summary><ul>${q.wrongs.map((w, i) => `<li>✘ <b>${esc(w)}</b>：${esc(q.whys[i] || '')}</li>`).join('')}</ul></details>` : ''}<a class="sm" href="#/u/${q.uid}">🪐 回到「${esc(UNITS[q.uid].t)}」</a></li>`).join('') + '</ul></div>';
     }).join('');
-  if (list.length) $('#redo').onclick = () => arena({title: '錯題復仇戰', back: '#/wrong', name: '迷霧殘黨', e: '👻', qs: list, order: true, n: Math.min(10, list.length), hearts: 3, tag: true});   // order：照到期日出題
+  if (list.length) $('#redo').onclick = () => arena({title: '錯題復仇戰', back: '#/wrong', name: '迷霧殘黨', e: '👻', qs: list, order: true, n: Math.min(10, list.length), hearts: 3, tag: true, redo: true});   // order：照到期日出題
 }
 
 /* ---------- 章節複習：選年級 → 選科目 → 選章節，針對比較弱的章節特訓 ---------- */
