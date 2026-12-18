@@ -668,3 +668,18 @@ details.chf[open] summary{border-color:var(--acc)}
 }
 /* 減少動態效果：系統設定，或在「我的」頁開啟 */
 body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
+
+/* ---------- RPG 成長系統 ---------- */
+/* 艦長升級彈窗 */
+.lvup .lvbox{position:relative; overflow:hidden; border-color:var(--acc); box-shadow:0 0 40px #ffd16655}
+.lvburst{position:absolute; inset:-50%; background:repeating-conic-gradient(#ffd16622 0 10deg,transparent 10deg 20deg); animation:spin 14s linear infinite; pointer-events:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.lvbox > :not(.lvburst){position:relative}
+.lvic{font-size:4rem; line-height:1.2; animation:bob 1.6s ease-in-out infinite}
+.lvbox h1{margin:4px 0}
+.lvnum{font-size:2rem; font-weight:900; letter-spacing:.04em; margin:2px 0 6px}
+.lvnum span{color:var(--mute); margin:0 4px} .lvnum b{color:var(--acc)}
+.lvun{list-style:none; padding:0; margin:10px 0; text-align:left; display:grid; gap:8px}
+.lvun li{background:var(--card2); border:1px solid var(--line); border-radius:12px; padding:8px 12px}
+.lvun small{display:block; color:var(--mute)}
+.confetti{z-index:110}                           /* 彩帶要蓋在升級彈窗上面 */

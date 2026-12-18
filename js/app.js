@@ -16,7 +16,7 @@ const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 
 const today = () => new Date().toLocaleDateString('sv');
 const CN = {7: '七', 8: '八', 9: '九'};
 const GRADES = [[0, '全部年級'], [7, '七年級'], [8, '八年級'], [9, '九年級']];
-const LABS = window.LABS || {}, SRS = window.SRS, HABIT = window.HABIT, SYNC = window.SYNC;
+const LABS = window.LABS || {}, SRS = window.SRS, HABIT = window.HABIT, SYNC = window.SYNC, RPG = window.RPG;
 let RUN = 0;                                             // 換頁時遞增，讓上一頁的計時器失效
 const tm = ms => window.__fast ? Math.min(ms, 25) : ms;   // 自動測試時加速
 const later = (fn, ms) => { const my = RUN; setTimeout(() => { if (my === RUN) fn(); }, tm(ms)); };
@@ -58,6 +58,7 @@ if (!DB.profiles) DB = {cur: '同學', grade: 0, profiles: {}};
 DB.settings = {font: 100, vol: 1, vib: true, calm: false, ...(DB.settings || {})};   // settings：文字大小（%）、音量（0～1）、震動回饋、減少動態（新增欄位，預設值如此）
 if (DB.bk === undefined) DB.bk = new Date().toLocaleDateString('sv');              // bk：上次匯出備份（或按了「稍後再說」）的日期；舊存檔從今天起算 7 天
 const blank = () => ({xp: 0, coins: 0, streak: 0, lastDay: '', core: {}, wrong: {}, best: {}, at: {}, done: 0, right: 0, ship: '🚀', ships: ['🚀'], daily: {d: ''}});
+let LVQ = [];                                     // 等待顯示的「艦長升級」彈窗（celebrate() 一次顯示）
 function P() {
   let p = DB.profiles[DB.cur]; if (!p) p = DB.profiles[DB.cur] = blank();
   if (!p.core) {                                         // 舊版存檔轉換
@@ -78,11 +79,11 @@ function P() {
   p.mast = p.mast || {};                                  // mast：{單元 id: 精熟日期}，精熟過的章節（圖鑑卡、稱號、金色光環）
   p.hist = p.hist || {};                                  // hist：{單元 id: {日期: [作答數, 答對數]}}，最近 21 天，算「比上週進步」
   p.log = p.log || {};                                    // log：{日期: {n, right, mins}}，每天練習題數、答對數、約幾分鐘（家長週報用，最近 120 天）
+  if (RPG.migrate(p, uid => UNITS[uid] && UNITS[uid].sid) && (p.rpg.lv > 1 || RPG.totalMats(p.rpg.mats))) LVQ.push({intro: true});   // rpg：{lv, sp, mats, mods, passives} 艦長等級與養成（js/rpg.js）；舊存檔第一次載入時依經驗補發等級與技能點、依精熟與打倒過的 Boss 補發星核
   return p;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} };
-const level = xp => Math.floor(Math.sqrt(xp / 50)) + 1;
-const levelFloor = lv => (lv - 1) * (lv - 1) * 50;
+const level = RPG.level, levelFloor = RPG.levelFloor;   // 艦長等級：50、200、450、800… 經驗各升一級（公式在 js/rpg.js）
 const stars = uid => { const c = P().core[uid] || {}; return (c.e ? 1 : 0) + (c.g ? 1 : 0) + (c.b ? 1 : 0); };
 function setCore(uid, k) { const c = P().core[uid] = P().core[uid] || {}; const first = !c[k]; c[k] = 1; save(); if (first && stars(uid) === 3) bump('lit'); return first; }
 function touchStreak() {                         // 今天第一次練習：連續天數 +1；漏掉的日子有護盾就扣護盾保住（規則在 js/habit.js）
@@ -141,8 +142,12 @@ function cardOf(uid) {                           // 圖鑑卡：一句重點（�
 }
 const cardHTML = uid => { const c = cardOf(uid), L = LESSONS[uid] || {};
   return `<div class="gcard ${c.r[0]}"><div class="gct">${c.r[2]} ${c.r[1]}</div><div class="gci">${L.ic || subj(c.u.sid).icon}</div><b>${esc(c.u.t)}</b><p>${md(c.line)}</p><small>${esc(subj(c.u.sid).name)}・精熟於 ${md5(P().mast[uid] || today())}</small></div>`; };
+function lvCheck() {                             // 升級檢查：經驗夠了就升級，每升 1 級 +1 技能點，排進「艦長升級」彈窗
+  const r = RPG.levelUp(P().rpg, P().xp); if (r.gained) { LVQ.push(r); save(); } return r.gained;
+}
+function addXP(n) { P().xp += n; lvCheck(); }     // 所有增加經驗的地方都走這裡（earn、arena、planReport；trainReport 用 earn）
 function earn(x, xp, coins = 0) {
-  const p = P(); p.xp += xp; p.coins += coins;
+  const p = P(); addXP(xp); p.coins += coins;
   if (x) { x.gain.xp += xp; x.gain.coins += coins; }
   save(); toast('+' + xp + ' 經驗' + (coins ? '　+' + coins + ' ✨' : ''));
 }
@@ -361,6 +366,7 @@ function finish(x) {
       : np ? `<a class="btn" href="#/play/${u.id}/${np}">下一關：${NAME[np]}</a>`
       : nx ? `<a class="btn" href="#/u/${nx.id}">前往下一顆星球 →</a>` : ''}
       <a class="btn ghost" href="#/u/${u.id}">回星球</a><a class="btn ghost" href="#/codex/${u.id}">📔 筆記</a></div></div></div>`;
+  celebrate();
 }
 
 /* --- 步驟：任務對話 --- */
@@ -1125,6 +1131,7 @@ function trainReport(us, res, gain, back, before) {
     <div class="row c"><button class="btn" id="again">再特訓一次</button>${miss.length ? `<button class="btn ghost" id="redo">👻 只練這次答錯的 ${miss.length} 題</button>` : ''}<a class="btn ghost" href="${back}">回章節複習</a></div></div></div>`;
   $('#again').onclick = () => viewTrain(us.map(u => u.id));
   const rd = $('#redo'); if (rd) rd.onclick = () => { const v = us.filter(u => miss.some(q => q.uid === u.id)), b = {}; v.forEach(u => { b[u.id] = weak(u.id); }); runTrain(v, dueFirst(miss), false, b); };
+  celebrate();
 }
 
 /* ---------- 30 秒重點：Boss 戰、特訓、今日 10 分鐘、段考複習開始前可以先看（重用知識卡內容） ---------- */
@@ -1158,8 +1165,9 @@ function runPlan(cfg) {                          // cfg: {kind: 't10' | 'exam', 
 function planReport(cfg, us, res) {
   const p = P(), t = today(), first = cfg.kind === 't10' ? p.t10.d !== t : !p.exam.done[t];
   if (cfg.kind === 't10') { if (first) p.t10.n++; p.t10.d = t; } else p.exam.done[t] = 1;
-  if (first) { p.xp += REWARD.xp; p.coins += REWARD.coins; }          // 固定獎勵：每天第一次完成才給
-  save(); bump('t10');                                                // 每日任務：完成今日 10 分鐘（段考當天的 10 分鐘也算） sfx.win(); if (res.total && res.right === res.total) confetti();
+  if (first) { addXP(REWARD.xp); p.coins += REWARD.coins; }         // 固定獎勵：每天第一次完成才給
+  save(); bump('t10');                                                // 每日任務：完成今日 10 分鐘（段考當天的 10 分鐘也算）
+  sfx.win(); if (res.total && res.right === res.total) confetti();
   const miss = (res.log || []).filter(l => !l.ok).map(l => l.q);
   app.innerHTML = `<div class="quiz"><div class="panel result rvrep"><div class="big">${cfg.e}</div><h1>${esc(cfg.title)}完成！</h1>
     <p>答對 <b>${res.right} / ${res.total}</b>　最高連擊 ${res.maxCombo}</p>
@@ -1167,6 +1175,7 @@ function planReport(cfg, us, res) {
     ${cfg.kind === 't10' ? `<p class="mute">你已經完成 <b>${p.t10.n}</b> 天的「今日 10 分鐘」。答錯的題目明天會再出現。</p>` : masteryHTML(p.exam.sel)}
     ${miss.length ? `<h2>這次答錯的 ${miss.length} 題（明天會再複習）</h2><div class="panel"><ul class="wl">${miss.map(q => `<li>${setHTML(q, true)}<div>${esc(q.q)}</div><div class="a">✔ ${esc(q.right)}</div>${q.exp ? `<div class="mute sm">💡 ${esc(q.exp)}</div>` : ''}${missHTML(q)}<span class="sm mute">${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</span></li>`).join('')}</ul></div>` : '<p class="c">這次沒有答錯的題目 🎉</p>'}
     <div class="row c"><a class="btn" href="${cfg.back}">完成 ✔</a><a class="btn ghost" href="#/wrong">錯題本</a></div></div></div>`;
+  celebrate();
 }
 function weakestUnit(pool) {                     // 最弱的章節：待加強／還不穩的最先；都很穩就挑答對率最低的；都沒練過就是下一站
   const w = pool.filter(u => weak(u.id).lv >= 2).sort(weakFirst)[0];
@@ -1570,6 +1579,30 @@ function tutorial(force) {
   draw();
 }
 
+/* ---------- 艦長升級彈窗：在結算畫面（或離開關卡後）一次顯示升了幾級、得到幾點技能點、解鎖了什麼 ---------- */
+function celebrate() {
+  if (!LVQ.length) return;
+  const q = LVQ, r = P().rpg; LVQ = [];
+  if (window.__fast) { (window.__lvlog = window.__lvlog || []).push(...q); return; }       // 自動試玩時只記錄，不擋畫面
+  const ups = q.filter(x => !x.intro), intro = q.length > ups.length, gained = ups.reduce((a, x) => a + x.gained, 0);
+  const un = intro ? RPG.UNLOCKS.filter(u => u.lv <= r.lv) : ups.flatMap(x => x.unlocks), nx = RPG.UNLOCKS.find(u => u.lv > r.lv), m = RPG.totalMats(r.mats);
+  const old = $('.ov.lvup'); if (old) old.remove();
+  const ov = document.createElement('div'); ov.className = 'ov lvup'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', intro ? '艦長系統上線' : '艦長升級');
+  ov.innerHTML = `<div class="ovbox lvbox"><div class="lvburst" aria-hidden="true"></div><div class="lvic">🎖️</div>
+    <h1>${intro ? '艦長系統上線！' : '艦長升級！'}</h1>
+    <div class="lvnum">${ups.length ? `Lv.${ups[0].from} <span>→</span> ` : ''}<b>Lv.${r.lv}</b></div>
+    <p>${intro ? `依你目前的經驗，你是 Lv.${r.lv} 艦長：可以用的技能點 <b>${r.sp}</b> 點${m ? `、星核 <b>${m}</b> 顆（依你精熟過的章節和打倒過的 Boss 補發）` : ''}。` : `技能點 <b>+${gained}</b>（目前 ${r.sp} 點）`}</p>
+    ${un.length ? `<ul class="lvun">${un.map(u => `<li>🔓 <b>${esc(u.name)}</b><small>${esc(u.desc)}</small></li>`).join('')}</ul>` : ''}
+    ${nx ? `<p class="mute sm">下一個解鎖：Lv.${nx.lv} ${esc(nx.name)}</p>` : ''}
+    <div class="row c"><button class="btn" id="lvgo">🛠 去機庫升級</button><button class="btn ghost" id="lvok">繼續</button></div></div>`;
+  document.body.appendChild(ov); sfx.win(); confetti();
+  const close = () => { ov.remove(); document.removeEventListener('keydown', esc1); }, esc1 = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc1);
+  $('#lvok', ov).onclick = close;
+  $('#lvgo', ov).onclick = () => { close(); meTab = 'mod'; if (location.hash === '#/me/mod') route(); else location.hash = '#/me/mod'; };
+  setTimeout(() => { const b = $('#lvgo', ov); if (b) b.focus(); }, 50);
+}
+
 /* ---------- 路由 ---------- */
 function route() {
   RUN++; stopTimer(); document.onkeydown = null;
@@ -1578,15 +1611,16 @@ function route() {
   $$('[data-nav]').forEach(n => { const on = n.dataset.nav === nav; n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   document.body.classList.toggle('playing', ['play', 'learn', 'quiz', 'mix', 'train', 'today'].includes(r) || (r === 'exam' && a === 'go'));
   window.__repark = null;
-  syncMast();
+  syncMast(); lvCheck();                         // lvCheck：匯入備份等情況，經驗比已經發過技能點的等級多時補發
   const wn = Object.keys(P().wrong).filter(id => QS[id]).length, wb = $('#wbadge'); if (wb) { wb.textContent = wn > 99 ? '99+' : wn; wb.hidden = !wn; }
   if (r === 's') viewSubject(a); else if (r === 'u') viewUnit(a); else if (r === 'play') play(a, b || 'all');
   else if (r === 'learn') play(a, 'all'); else if (r === 'quiz') play(a, 'b');
   else if (r === 'mix') viewMix(a); else if (r === 'sprint') viewSprint(); else if (r === 'duel') viewDuel();
   else if (r === 'review') viewReview(a); else if (r === 'train') viewTrain(decodeURIComponent(a || '').split(','));
   else if (r === 'today') runToday(); else if (r === 'exam') viewExam(a, b);
-  else if (r === 'codex') viewCodex(a); else if (r === 'wrong') viewWrong(); else if (r === 'me') viewMe(); else if (r === 'report') viewReport(); else viewHome();
+  else if (r === 'codex') viewCodex(a); else if (r === 'wrong') viewWrong(); else if (r === 'me') viewMe(a); else if (r === 'report') viewReport(); else viewHome();
   window.scrollTo(0, 0);
+  if (!document.body.classList.contains('playing')) celebrate();   // 離開關卡、匯入備份之後還沒看到的升級彈窗
 }
 app.addEventListener('click', e => {
   const g = e.target.closest('[data-grade]');
