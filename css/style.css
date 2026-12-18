@@ -176,9 +176,13 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 .mis{background:#3a2d06; border:1px solid var(--acc); border-radius:12px; padding:10px 12px; font-weight:700; margin:8px 0}
 .mis b{color:var(--acc)}
 .labview{background:#0b1026aa; border:1px solid var(--line); border-radius:14px; padding:10px; display:grid; justify-items:center; align-content:center; gap:6px; min-height:110px}
-.labview svg{width:100%; max-width:340px; height:auto; touch-action:manipulation; user-select:none}
+.labview svg{width:100%; height:auto; max-height:min(62vh, 700px); touch-action:manipulation; user-select:none}   /* 互動圖佔滿卡片寬度；太高的圖用畫面高度限制，不會超出螢幕 */
 .labview text{fill:#eef1ff; font-size:12px; text-anchor:middle; dominant-baseline:middle; font-family:inherit}
 .labview .tk{font-size:9px; fill:#a9b2dc} .labview .q{font-size:10px; fill:#6b76ad}
+/* 刻度數字（.tn）：不管圖縮得多小，畫面上至少 16px（--u＝每 1px 對應幾個 SVG 單位，由 stepLab 依實際大小算出）；手機上太密的數線把一半的數字錯開到下一排（.alt） */
+.labview .tn{font-size:max(9px, calc(16px * var(--u, 1))); fill:#c7cff5; font-weight:600}
+.labview .tn.tx{dominant-baseline:hanging} .labview .tn.ty{text-anchor:end}
+@media (max-width:560px){ .labview .tn.alt{transform:translateY(1.15em)} .labview .flg{transform:translateY(calc(23px * var(--u, 1)))} }
 .labview .plb{font-size:10px; fill:#fff; paint-order:stroke; stroke:#0b1026; stroke-width:3px}
 .labview [data-tap]{cursor:pointer}
 .gl{stroke:#2a3468; stroke-width:1} .ax{stroke:#a9b2dc; stroke-width:1.5}
@@ -217,10 +221,12 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 .meter{width:100%; max-width:320px; height:12px; background:#0008; border-radius:99px; overflow:hidden} .meter i{display:block; height:100%; background:linear-gradient(90deg,var(--ok),var(--acc)); transition:width .2s}
 .pun{border-collapse:separate; border-spacing:6px; width:auto} .pun th{color:var(--acc); font-size:1.2rem; border:0; text-align:center} .pun td{width:74px; height:66px; text-align:center; border-radius:12px; border:0; font-weight:800} .pun td.d{background:#4c1d95} .pun td.r{background:#475569}
 .eco{display:flex; align-items:center; justify-content:center; gap:4px; width:100%; flex-wrap:wrap} .ec{display:grid; justify-items:center; min-width:62px} .ec small{color:var(--mute)} .ec.gone{opacity:.5} .ea{color:var(--mute)}
-.mach{text-align:center; width:100%} .mout{font-size:1.35rem; font-weight:600; background:#0b1026; border:2px solid var(--line); border-radius:14px; padding:14px 10px} .mout b{color:var(--acc); text-decoration:underline} .mnote{margin-top:6px; color:var(--mute); font-size:.92rem} .mnote b{color:var(--acc)}
+.mach{text-align:center; width:100%; min-width:0; max-width:100%} .mach .mout{overflow-wrap:anywhere} .mout{font-size:1.35rem; font-weight:600; background:#0b1026; border:2px solid var(--line); border-radius:14px; padding:14px 10px} .mout b{color:var(--acc); text-decoration:underline} .mnote{margin-top:6px; color:var(--mute); font-size:.92rem} .mnote b{color:var(--acc)}
 .typo{font-size:1.5rem; line-height:2; text-align:center} .typo span{display:inline-block; padding:0 2px; border-radius:6px; cursor:pointer} .typo span:hover{background:#ffffff22} .typo .fix{color:var(--ok); background:#14532d; cursor:default}
 .forge{font-size:2rem; display:flex; align-items:center; gap:8px} .fs,.fr{display:grid; place-items:center; width:58px; height:58px; border-radius:14px; background:#0b1026; border:2px dashed var(--line)} .fr{border-style:solid} .fr.ok{border-color:var(--ok); background:#14532d; animation:pop .3s}
-.poem{width:100%; max-width:280px} .pt{color:var(--mute); text-align:center; font-size:.9rem; margin-bottom:4px}
+.poem{width:100%; max-width:280px}
+/* 平板與寬螢幕：詩句、包裝標示這類「點選」元件跟著卡片放大（每一行都至少 44px 高） */
+@media (min-width:641px){ .labview .poem{max-width:560px} .labview .pl2{font-size:1.6rem; min-height:52px} .labview .pkg{max-width:600px; gap:12px; font-size:1.15rem} .labview .pk{min-height:56px; display:flex; align-items:center; justify-content:center} } .pt{color:var(--mute); text-align:center; font-size:.9rem; margin-bottom:4px}
 .pl2{display:flex; align-items:center; gap:10px; font-size:1.3rem; letter-spacing:.25em; padding:5px 10px; border-radius:10px; border:2px solid transparent; cursor:pointer}
 .pl2 i{font-style:normal; font-size:.75rem; color:var(--mute); letter-spacing:0; width:1em} .pl2 b{color:var(--acc)} .pl2:hover{background:#ffffff11} .pl2.on{border-color:var(--acc); background:#4b3c0a}
 

@@ -414,8 +414,23 @@ function stepLab(box, x, done) {
       <div id="lf" aria-live="polite"></div>
       <div class="row c" id="la"><button class="btn ghost" id="lhint">💡 給我提示</button><button class="btn" id="lok" disabled>先動手做，再按確定</button></div>
       <p class="mute sm c" id="lrule">做好之後按「確定作答」才會判定，每個任務只有一次機會。</p></div>`;
+    fit();
   };
-  const refresh = full => { $('#lv', box).innerHTML = lab.view(s); $('#lr', box).innerHTML = readHTML(); if (full) $('#lc', box).innerHTML = ctrlHTML(); };
+  const fit = () => {                              // 刻度數字至少 16px：算出這張圖每 1px 等於幾個 SVG 單位（--u），CSS 用它放大 .tn
+    const v = $('#lv', box), g = v && $('svg', v), vb = g && g.viewBox && g.viewBox.baseVal; if (!vb || !vb.width) return;
+    const r = g.getBoundingClientRect(), k = Math.min(r.width / vb.width, r.height / vb.height); if (k > 0) v.style.setProperty('--u', (1 / k).toFixed(3));
+  };
+  const my = RUN, onResize = () => { if (my !== RUN) return removeEventListener('resize', onResize); fit(); };
+  addEventListener('resize', onResize);
+  const near = e => {                              // 點歪了：找 30px 內最近的可點目標（手機上刻度很密時也點得到）
+    const v = $('#lv', box); if (!lab.tap || !v || !v.contains(e.target) || !e.detail) return null;
+    let best = null, bd = 30;
+    $$('[data-tap]', v).forEach(el => { const r = el.getBoundingClientRect(); if (!r.width && !r.height) return;
+      const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+      if (d < bd) { bd = d; best = el; } });
+    return best;
+  };
+  const refresh = full => { $('#lv', box).innerHTML = lab.view(s); $('#lr', box).innerHTML = readHTML(); if (full) $('#lc', box).innerHTML = ctrlHTML(); fit(); };
   const acted = () => { acts++; const b = $('#lok', box); if (b && b.disabled) { b.disabled = false; b.textContent = '確定作答 ✔'; } };
   const mine = () => {                             // 孩子的答案（答錯時拿來對照）
     const c = ctrls().filter(c => c.type !== 'btn').map(c => c.type === 'toggle' ? (s[c.k] ? '✅' + c.label : '')
@@ -451,7 +466,7 @@ function stepLab(box, x, done) {
     if (t.closest('#lhint')) return hint();
     if (t.closest('#lok')) return judge();
     if (judged) return;
-    const tap = t.closest('[data-tap]');
+    const tap = t.closest('[data-tap]') || near(e);
     if (tap && lab.tap) { lab.tap(s, tap.dataset.tap); sfx.tap(); refresh(false); return acted(); }
     const nb = t.closest('.nud');
     if (nb) { const i = +nb.dataset.n, c = ctrls()[i], st = c.step || 1;

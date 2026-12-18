@@ -17,7 +17,7 @@ function plane(n, sz = 300) {
   let g = `<defs><clipPath id="pc"><rect x="${X(-n)}" y="${Y(n)}" width="${2 * n * u}" height="${2 * n * u}"/></clipPath></defs>`;
   for (let i = -n; i <= n; i++) {
     g += `<line x1="${X(i)}" y1="${Y(n)}" x2="${X(i)}" y2="${Y(-n)}" class="gl"/><line x1="${X(-n)}" y1="${Y(i)}" x2="${X(n)}" y2="${Y(i)}" class="gl"/>`;
-    if (i) g += T(X(i), c + 9, i, 'class="tk"') + T(c - 8, Y(i), i, 'class="tk"');
+    if (i) g += T(X(i), c + 3, i, 'class="tk tn tx"') + T(c - 4, Y(i), i, 'class="tk tn ty"');
   }
   g += `<line x1="${X(-n)}" y1="${c}" x2="${X(n)}" y2="${c}" class="ax"/><line x1="${c}" y1="${Y(n)}" x2="${c}" y2="${Y(-n)}" class="ax"/>` + T(X(n) + 9, c, 'x', 'class="tk"') + T(c, Y(n) - 8, 'y', 'class="tk"');
   return { g, X, Y, u };
@@ -25,14 +25,15 @@ function plane(n, sz = 300) {
 
 /* ======================= 數學 ======================= */
 L.ma7a1 = {
-  name: '數線跳跳蛙', intro: '青蛙站在數線上。「加」就往右跳，「減」就往左跳。**點數線上的數字**，讓青蛙跳到正確答案！',
+  name: '數線跳跳蛙', intro: '青蛙站在數線上。「加」就往右跳，「減」就往左跳。**點數線上的數字**（或按「◀ ▶」一格一格跳），讓青蛙跳到正確答案！',
   init: () => ({ start: 0, pos: 0 }),
-  view: s => {
-    let g = '<line x1="10" y1="60" x2="330" y2="60" class="ax"/>';
-    for (let i = -10; i <= 10; i++) { const x = 170 + i * 15; g += `<g data-tap="${i}" class="tapz"><rect x="${x - 7.5}" y="15" width="15" height="80" class="hit"/><line x1="${x}" y1="54" x2="${x}" y2="66" class="ax"/>${T(x, 78, i, 'class="tk"')}</g>`; }
+  ctrl: [{ type: 'btn', label: '◀ 往左跳 1 格', run: s => { s.pos = Math.max(-10, s.pos - 1); } }, { type: 'btn', label: '往右跳 1 格 ▶', run: s => { s.pos = Math.min(10, s.pos + 1); } }],
+  view: s => {                                     // 每個刻度從上到下整條都是熱區；刻度數字 .tn 至少 16px，手機上單數錯開到第二排（.alt）
+    let g = '<line x1="10" y1="58" x2="330" y2="58" class="ax"/>';
+    for (let i = -10; i <= 10; i++) { const x = 170 + i * 15; g += `<g data-tap="${i}" class="tapz"><rect x="${x - 7.5}" y="4" width="15" height="116" class="hit"/><line x1="${x}" y1="52" x2="${x}" y2="64" class="ax"/>${T(x, 69, i, `class="tk tn tx${i % 2 ? ' alt' : ''}"`)}</g>`; }
     const a = 170 + s.start * 15, b = 170 + s.pos * 15;
-    if (s.pos !== s.start) g += `<path d="M${a} 48 Q${(a + b) / 2} 4 ${b} 48" class="arc"/>`;
-    return svg(340, 105, g + T(a, 96, '🚩', 'font-size="13"') + T(b, 38, '🐸', 'font-size="22"'));
+    if (s.pos !== s.start) g += `<path d="M${a} 46 Q${(a + b) / 2} 2 ${b} 46" class="arc" pointer-events="none"/>`;
+    return svg(340, 124, g + T(a, 90, '🚩', 'class="flg" font-size="13" pointer-events="none"') + T(b, 36, '🐸', 'font-size="22" pointer-events="none"'));
   },
   read: s => [['起點', s.start], ['青蛙現在', s.pos], ['這一跳', s.pos === s.start ? '還沒跳' : (s.pos > s.start ? '往右 ' : '往左 ') + Math.abs(s.pos - s.start) + ' 格']],
   tap: (s, id) => { s.pos = +id; },
@@ -151,7 +152,7 @@ L.ma9a1 = {
   name: '放大縮小燈', intro: '用放大燈照三角形，形狀不變、大小改變，這就是**相似**。看看邊長和面積各放大幾倍！',
   init: () => ({ k: 1 }),
   ctrl: [{ k: 'k', label: '放大倍率', min: 1, max: 4, step: 0.5 }],
-  view: s => svg(215, 135, `<polygon points="12,125 42,125 12,101" class="fillC"/><polygon points="75,125 ${75 + 30 * s.k},125 75,${125 - 24 * s.k}" class="fillA"/>` + T(27, 132, '原圖', 'class="tk"')),
+  view: s => svg(215, 142, `<polygon points="12,125 42,125 12,101" class="fillC"/><polygon points="75,125 ${75 + 30 * s.k},125 75,${125 - 24 * s.k}" class="fillA"/>` + T(27, 132, '原圖', 'class="tk"')),
   read: s => [['邊長比', '1 : ' + s.k], ['面積比', '1 : ' + R(s.k * s.k)]],
   missions: [
     M('讓面積變成原來的 4 倍', s => { s.k = 1; }, s => s.k === 2, '邊長放大 2 倍，面積放大 2² = **4** 倍。', s => { s.k = 2; }),
@@ -517,8 +518,9 @@ L.ge7a1 = {
   name: '時區轉盤', intro: '地球 24 小時自轉一圈 360 度，所以**經度每差 15 度，時間就差 1 小時**。越往東，時間越早到。',
   init: () => ({ lon: 0 }),
   ctrl: [{ k: 'lon', label: '經度（負數是西經）', min: -180, max: 180, step: 15, unit: '°' }],
-  view: s => { let g = rc(10, 30, 280, 30, 'water'); for (let d = -180; d <= 180; d += 30) { const x = 150 + d * 140 / 180; g += `<line x1="${x}" y1="30" x2="${x}" y2="60" class="gl"/>` + T(x, 70, Math.abs(d) + (d < 0 ? 'W' : d > 0 ? 'E' : '°'), 'class="tk"'); }
-    return svg(300, 80, g + '<line x1="150" y1="24" x2="150" y2="62" class="ln2"/>' + T(150 + s.lon * 140 / 180, 18, '📍', 'font-size="18"')); },
+  view: s => { let g = rc(32, 30, 236, 30, 'water'); for (let d = -180; d <= 180; d += 30) { const x = 150 + d * 118 / 180; g += `<line x1="${x}" y1="30" x2="${x}" y2="60" class="gl"/>` + T(x, 63, Math.abs(d), `class="tk tn tx${(d / 30) % 2 ? ' alt' : ''}"`); }
+    g += T(91, 45, '← 西經（W）', 'class="q"') + T(209, 45, '東經（E）→', 'class="q"');   // 刻度只寫度數（字放大也不會擠在一起），東西經寫在海面上
+    return svg(300, 100, g + '<line x1="150" y1="24" x2="150" y2="62" class="ln2"/>' + T(150 + s.lon * 118 / 180, 18, '📍', 'font-size="18"')); },
   read: s => { const h = s.lon / 15, t = ((12 + h) % 24 + 24) % 24; return [['位置', s.lon === 0 ? '經度 0°（倫敦）' : (s.lon > 0 ? '東經 ' : '西經 ') + Math.abs(s.lon) + '°'], ['和倫敦的時差', (h > 0 ? '快 ' : h < 0 ? '慢 ' : '') + Math.abs(h) + ' 小時'], ['倫敦中午 12:00 時，這裡是', t + ':00' + (12 + h >= 24 ? '（隔天）' : 12 + h < 0 ? '（前一天）' : '')]]; },
   missions: [
     M('臺灣使用東經 120 度的時間。調過去，看看比倫敦快幾小時', s => { s.lon = 0; }, s => s.lon === 120, '120 ÷ 15 = **8**，臺灣比倫敦快 8 小時。', s => { s.lon = 120; }),
@@ -572,8 +574,8 @@ function ageLab(missions) {
   return { name: '人生年齡滑桿', intro: '法律用年齡劃了好幾條線。拉動年齡，看看這個人在法律上可以做什麼、要負什麼責任！',
     init: () => ({ age: 10 }),
     ctrl: [{ k: 'age', label: '年齡', min: 0, max: 25, unit: ' 歲' }],
-    view: s => { let g = '<line x1="14" y1="40" x2="286" y2="40" class="ax"/>'; [7, 12, 14, 18, 20].forEach(a => { const x = 14 + a * 10.88; g += `<line x1="${x}" y1="32" x2="${x}" y2="48" class="ln2"/>` + T(x, 58, a, 'class="tk"'); });
-      return svg(300, 66, g + T(14 + s.age * 10.88, 22, s.age < 7 ? '👶' : s.age < 14 ? '🧒' : s.age < 18 ? '🧑‍🎓' : '🧑‍💼', 'font-size="22"')); },
+    view: s => { let g = '<line x1="14" y1="40" x2="286" y2="40" class="ax"/>'; [7, 12, 14, 18, 20].forEach(a => { const x = 14 + a * 10.88; g += `<line x1="${x}" y1="32" x2="${x}" y2="48" class="ln2"/>` + T(x, 51, a, 'class="tk tn tx"'); });
+      return svg(300, 76, g + T(14 + s.age * 10.88, 22, s.age < 7 ? '👶' : s.age < 14 ? '🧒' : s.age < 18 ? '🧑‍🎓' : '🧑‍💼', 'font-size="22"')); },
     read: s => [['民法（買賣、簽約）', s.age < 7 ? '無行為能力：由法定代理人代為' : s.age < 18 ? '限制行為能力：要法定代理人同意' : '完全行為能力：成年，可以自己決定'],
       ['刑法（犯罪責任）', s.age < 14 ? '行為不罰' : s.age < 18 ? '得減輕其刑' : '負完全責任'],
       ['少年事件處理法', s.age >= 12 && s.age < 18 ? '適用（12 歲以上未滿 18 歲）' : '不適用'],

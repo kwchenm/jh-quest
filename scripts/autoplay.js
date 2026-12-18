@@ -513,6 +513,66 @@ window.__actionOne = async () => {
   }
   return {ok: !errs.length, errs};
 };
+// 版面檢查：在目前的視窗大小下，主要畫面不能出現整頁橫向捲動、超出畫面的元素、被裁切的文字；
+// 實驗室：91 個實驗室的每個任務（開始時、完成後）SVG 文字不能超出圖邊、刻度數字（.tn）不能重疊、元件不能超出卡片。
+// 用法：把視窗調成手機（375 寬）、平板（768）、寬螢幕（1920）各跑一次 await __layoutOne()
+window.__layoutOne = async () => {
+  const errs = [], fast0 = window.__fast, DBm = () => window.__db(); if (!DBm().cur) return {ok: false, errs: ['請先建立使用者']};
+  window.__fast = true;
+  const go = async h => { location.hash = '#/'; await sleep(40); location.hash = h; await sleep(280); };
+  const scroller = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+  const ownText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const name = e => e.tagName.toLowerCase() + (e.getAttribute('class') ? '.' + e.getAttribute('class').split(' ')[0] : '');
+  const pageCheck = n => {
+    const W = innerWidth, sw = document.documentElement.scrollWidth;
+    if (sw > W + 1) errs.push(`${n}：整頁可以橫向捲動（${sw} > ${W}）`);
+    const out = $$('main *').filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > W + 1 || r.left < -1) && !scroller(e) && getComputedStyle(e).position !== 'fixed'; });
+    if (out.length) errs.push(`${n}：${out.length} 個元素超出畫面，例如 ${out.slice(0, 3).map(name).join('、')}`);
+    const cut = $$('main *').filter(e => { if (!ownText(e)) return false; const cs = getComputedStyle(e);
+      return (/hidden|clip/.test(cs.overflowX) && e.scrollWidth > e.clientWidth + 1) || (/hidden|clip/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1); });
+    if (cut.length) errs.push(`${n}：${cut.length} 段文字被裁切，例如 ${cut.slice(0, 3).map(e => '「' + tx(e).slice(0, 14) + '」').join('、')}`);
+  };
+  const toLab = async uid => { await go('#/play/' + uid + '/e'); for (let i = 0; i < 14 && !$('.lab'); i++) { const b = $('#dn') || $('#ds'); if (b) b.click(); await sleep(90); } };
+  try {
+    for (const [n, h] of [['首頁', '#/'], ['星系', '#/s/math'], ['星球', '#/u/ma7a1'], ['我的', '#/me'], ['機庫升級', '#/me/mod'], ['錯題', '#/wrong'], ['圖鑑', '#/codex'],
+      ['章節複習', '#/review'], ['家長週報', '#/report'], ['段考倒數', '#/exam'], ['迷霧突襲', '#/sprint'], ['雙人對戰', '#/duel']]) { await go(h); pageCheck(n); }
+    await toLab('ma7a1'); pageCheck('實驗室');
+    await go('#/play/ma7b1/g'); pageCheck('試煉開場'); if ($('#rgo')) { $('#rgo').click(); await sleep(150); pageCheck('試煉：隕石攔截'); }
+    await go('#/play/hi7a1/g'); if ($('#rgo')) { $('#rgo').click(); await sleep(150); pageCheck('試煉：時間軸'); }
+    await go('#/play/ma7a1/b'); if ($('#bgo')) { $('#bgo').click(); await sleep(200); } pageCheck('Boss 戰');
+    // 每個實驗室：直接把各任務的畫面畫進同一個 .labview（和 stepLab 一樣算出 --u）
+    await toLab('ma7a1'); const lv = $('.labview');
+    if (!lv) errs.push('找不到實驗室畫面');
+    else {
+      const ps = getComputedStyle(lv), cw = lv.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
+      for (const id of Object.keys(window.LABS)) {
+        const lab = window.LABS[id];
+        lab.missions.forEach((m, mi) => {
+          const s = lab.init(); s.mi = mi; if (m.set) m.set(s);
+          ['開始', '完成'].forEach(ph => {
+            if (ph === '完成') { m.sol(s); s.judged = true; s.right = true; }
+            lv.innerHTML = lab.view(s);
+            const g = lv.querySelector('svg'), vb = g && g.viewBox && g.viewBox.baseVal, bad = [];
+            if (vb && vb.width) {
+              const r = g.getBoundingClientRect(), k = Math.min(r.width / vb.width, r.height / vb.height); lv.style.setProperty('--u', (1 / k).toFixed(3));
+              g.querySelectorAll('text').forEach(t => { if (!t.textContent.trim()) return; let b; try { b = t.getBBox(); } catch (e) { return; }
+                const tr = getComputedStyle(t).transform, dy = tr && tr !== 'none' ? new DOMMatrix(tr).f : 0;
+                if (b.x < -2 || b.y + dy < -2 || b.x + b.width > vb.width + 2 || b.y + dy + b.height > vb.height + 2) bad.push(`「${t.textContent.slice(0, 10)}」超出圖邊`); });
+              const tn = [...g.querySelectorAll('.tn')].map(t => t.getBoundingClientRect());
+              for (let i = 0; i < tn.length; i++) for (let j = i + 1; j < tn.length; j++) { const A = tn[i], B = tn[j]; if (Math.abs(A.top - B.top) < 2 && A.left < B.right - 1 && B.left < A.right - 1) bad.push('刻度數字重疊'); }
+              if ([...g.querySelectorAll('.tn')].some(t => t.getBoundingClientRect().height && parseFloat(getComputedStyle(t).fontSize) * k < 15.5)) bad.push('刻度數字小於 16px');
+            }
+            const L = lv.getBoundingClientRect(), over = [...lv.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > L.right + 1 || r.left < L.left - 1); });
+            if (over.length) bad.push(`${over.length} 個元件超出卡片（${name(over[0])}）`);
+            if (ph === '開始' && cw > 0 && lv.querySelector('svg, [data-tap]') && [...lv.children].every(c => c.getBoundingClientRect().width < cw * 0.5)) bad.push('可以點的圖不到卡片寬度的一半');
+            if (bad.length) errs.push(`${id} 任務${mi + 1}（${ph}）：${[...new Set(bad)].join('、')}`);
+          });
+        });
+      }
+    }
+  } finally { window.__fast = fast0; location.hash = '#/'; }
+  return {ok: !errs.length, size: innerWidth + '×' + innerHeight, errs};
+};
 window.__autoAll = async (filter = () => true, opt = {}) => {
   const D = await load(); window.__auto = { done: false, bad: [], n: 0, kinds: {}, checked: 0, wrongSeen: 0 };
   for (const uid of D.list.filter(filter)) {
