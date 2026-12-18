@@ -295,12 +295,14 @@ function gameKind(u, g) {
   return g.pairs.length > 5 ? 'link' : (parseInt(hash(u.id), 36) % 2 ? 'memory' : 'bubbles');
 }
 const GK = {
-  meteor: {ic: '☄️', name: '隕石攔截', ask: g => (g.ask || '') + ' 點下面的類別瞄準，再按「發射」擊碎隕石。每顆只有一次機會！', run: gMeteor},
+  meteor: {ic: '☄️', name: '隕石攔截', ask: () => actOK() ? '選隕石上的東西屬於哪一類，按「確定分類」。分對了就充能：點隕石（或按空白鍵）擊碎它，越早擊碎加分越多！每顆只有一次機會。' : '選隕石上的東西屬於哪一類，按「確定分類」，分對了就擊碎它！每顆只有一次機會。', run: gMeteor},
   stars: {ic: '✨', name: '連星座', ask: g => (g.ask || '依正確順序點亮星星。') + ' 連成一個星座，排好再按「確定作答」。', run: gStars},
   sentence: {ic: '🧩', name: '拼句子', ask: g => (g.ask || '依正確順序點選。') + ' 排好再按「確定作答」。', run: gSentence},
   memory: {ic: '🃏', name: '記憶翻牌', ask: () => '先記住每張說明牌的位置，蓋牌後依照題目找出對的那一張，選好再按「翻開它」。每張只有一次機會！', run: gMemory},
   bubbles: {ic: '🫧', name: '泡泡射擊', ask: () => '看上方的目標，點和它相配的泡泡瞄準，再按「發射」。每個目標只有一次機會！', run: gBubbles},
-  link: {ic: '🔗', name: '連連看', ask: () => '先點左邊，再點右邊相配的卡片，全部配好再按「確定作答」。', run: gLink}
+  link: {ic: '🔗', name: '連連看', ask: () => '先點左邊，再點右邊相配的卡片，全部配好再按「確定作答」。', run: gLink},
+  timeline: {ic: '🕰️', name: '時間軸', ask: g => (g.ask ? '排序規則：' + g.ask + ' ' : '') + '卡片一張一張來：點時間軸上的「＋」選位置，再按「放在這裡」。每張只有一次機會！', run: gTimeline},
+  quick: {ic: '⚡', name: '快問快答', ask: () => '四選一：選好再按「確定作答」，每個選項都會說明對錯原因。', run: gQuick}
 };
 function viewUnit(uid) {
   const u = UNITS[uid]; if (!u) return viewHome();
@@ -315,7 +317,7 @@ function viewUnit(uid) {
     <a class="btn wide" href="#/play/${uid}/all">${n ? '重新完整探險' : '降落！開始任務'} 🚀</a>
     <div class="cores">
       ${row('e', '📡', '探索', (lab ? '🧪 ' + lab.name + '＋' : '') + (L ? L.cards.length : 0) + ' 個知識碎片', c.e)}
-      ${g ? row('g', g.ic, '試煉：' + g.name, L.game.title || '', c.g) : ''}
+      ${g ? row('g', g.ic, '試煉：' + g.name, (L.game.title ? L.game.title + '・' : '') + '3～5 回合連擊關卡' + (RH[u.sid] ? '・' + RH[u.sid].name : '') + (P().best['g' + uid] ? `・最高 ${P().best['g' + uid]} 分` : ''), c.g) : ''}
       ${row('b', boss.e, 'Boss 戰：' + boss.n, '用學到的知識打敗牠', c.b)}
     </div>
     <div class="ust"><em class="wk ${w.cls}">${w.label}</em><span class="mute sm">${w.n ? `最近 ${w.n} 次作答答對 ${pct(w)}%` : '還沒有作答紀錄'}${w.wr ? `・錯題 ${w.wr} 題` : ''}${isGold(uid) ? '' : `・精熟條件：最近 10 次作答、答對率 80% 以上、沒有錯題（目前 ${Math.min(w.n, 10)}/10 次）`}</span></div>
@@ -500,7 +502,7 @@ function nextBtn(el, label, wait, fn) {         // 答錯時按鈕先鎖 1.5 秒
   const b = $('#nx', el); b.onclick = () => { if (b.dataset.used) return; b.dataset.used = 1; fn(); };
   if (wait) later(() => { b.disabled = false; b.textContent = label; b.classList.add('pulse'); }, 1500);
 }
-const gsay = (box, html, good) => { const f = $('#gf', box); if (f) f.innerHTML = note(html, good); if (html && box.__tal) box.__tal(!!good); };   // 小遊戲每次判定都記進章節紀錄
+const gsay = (box, html, good, part) => { const f = $('#gf', box); if (f) f.innerHTML = note(html, good); if (html && box.__tal) box.__tal(!!good, part); };   // 小遊戲每次判定都記分（part：排列題排對幾個 [對, 全部]）
 
 /* --- 步驟：修復知識碎片（關鍵字被迷霧偷走：全部填好再按「確定作答」，只有一次機會） --- */
 function stepRestore(box, x, done, c) {
@@ -611,18 +613,181 @@ function stepScan(box, x, done, c) {
   draw();
 }
 
-/* --- 步驟：試煉小遊戲 --- */
+/* --- 步驟：試煉（多回合街機關卡） ---
+   依遊戲種類和科目排 3 個回合（RH：數學「計算競速」、英語「單字配對」、歷史「時間軸」），失誤的項目再加最多 2 個「再挑戰回合」，共 3～5 回合。
+   每次判定都計分：答對連擊 +1，分數 ×倍率（每連續答對 3 次 +0.5，最多 ×3；英語每 2 次），連擊跨回合累積；答錯連擊歸零（排列題照排對的位置給基本分）。
+   分數條以「全部答對、不算加分」為滿分：★ 25%、★★ 50%、★★★ 80%。最高分存在 p.best['g' + 單元 id]。
+   章節紀錄（tally）只算每個項目第一次出現的回合；重複出現、再挑戰的回合不再記，章節答對率和精熟判定不會被灌水。 */
+const RH = {
+  math: {name: '⏱ 計算競速', tip: '越快答對分數越高；隕石落得比較快，越早擊碎加分越多！', fall: 5200, speed: 2, race: true},
+  english: {name: '🔤 單字配對', tip: '每連續答對 2 次，分數倍率就提高！分類正確時會組成「單字 ⟷ 類別」的配對。', step: 2, pair: true},
+  history: {name: '🕰️ 時間軸', tip: '先把每件事放上時間軸，再連成星座，最後快問快答！', time: true},
+};
+const rhOf = sid => ({name: '🎮 星際試煉', tip: '連續答對，分數倍率會越來越高！', fall: 8000, speed: 1, step: 3, ...(RH[sid] || {})});
+const mulOf = (c, step) => Math.min(3, 1 + 0.5 * Math.floor(c / step));      // 連擊倍率
+const plain = t => String(t).replace(/\*\*/g, '');
+const reflow = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+const miss$ = (box, k) => { if (box.__miss) box.__miss(k); };                // 記下失誤的項目（給「再挑戰回合」）
+const bonus$ = (box, n, t) => { if (box.__bonus && n > 0) box.__bonus(n, t); };
+function trialPlan(u, g, rh) {
+  const all = n => shuffle([...Array(n).keys()]), nm = k => GK[k].ic + ' ' + GK[k].name;
+  if (g.type === 'sort') { const ix = all(g.items.length), h = Math.ceil(ix.length / 2);
+    return [{k: 'meteor', t: '☄️ 第一波隕石', idx: ix.slice(0, h), count: true}, {k: 'meteor', t: '☄️ 第二波隕石', idx: ix.slice(h), count: true}, {k: 'meteor', t: '🌠 隕石雨', idx: all(g.items.length), fast: true}]; }
+  const k = gameKind(u, g), quick = {k: 'quick', t: nm('quick'), keys: all((g.pairs || g.items).length).slice(0, 4)};
+  if (g.type === 'order') return rh.time ? [{k: 'timeline', t: nm('timeline'), count: true}, {k, t: nm(k)}, quick] : [{k, t: nm(k), count: true}, {k: 'timeline', t: nm('timeline')}, quick];
+  const k2 = k === 'link' ? 'bubbles' : 'link';
+  return [{k, t: nm(k), count: true}, {k: k2, t: nm(k2)}, quick];
+}
+const unitsOf = (r, g) => r.k === 'meteor' ? r.idx.map(() => 1) : r.k === 'memory' || r.k === 'bubbles' ? g.pairs.map(() => 1) : r.k === 'link' ? [g.pairs.length]
+  : r.k === 'stars' || r.k === 'sentence' ? [g.items.length] : r.k === 'timeline' ? g.items.slice(1).map(() => 1) : r.keys.map(() => 1);   // 每次判定值幾分（排列題一次判定 n 個位置）
+function perfectOf(plan, g, step) { let c = 0, s = 0; plan.forEach(r => unitsOf(r, g).forEach(n => { c++; s += 100 * mulOf(c, step) * n; })); return Math.round(s); }
+const BRIEF = {meteor: (r, g) => `${r.idx.length} 顆隕石${r.fast ? '，而且落得更快！' : ''}`, memory: (r, g) => `${g.pairs.length} 個目標`, bubbles: (r, g) => `${g.pairs.length} 個目標`, link: (r, g) => `${g.pairs.length} 組配對`,
+  stars: (r, g) => `${g.items.length} 顆星星排順序`, sentence: (r, g) => `${g.items.length} 個字詞排成句子`, timeline: (r, g) => `${g.items.length - 1} 張卡片放上時間軸`, quick: r => `${r.keys.length} 題`};
+const briefOf = (r, g) => BRIEF[r.k](r, g);
 function stepGame(box, x, done) {
-  const g = x.L.game, meta = GK[gameKind(x.u, g)];
-  box.innerHTML = `<div class="gm"><div class="gmt">${meta.ic} ${esc(meta.name)}<small>${esc(g.title || '')}</small></div><p class="mute">${esc(meta.ask(g))}</p><div id="gb"></div></div>`;
+  const g = x.L.game, rh = rhOf(x.u.sid), plan = trialPlan(x.u, g, rh), main = plan.length, full = perfectOf(plan, g, rh.step), bk = 'g' + x.u.id, best0 = P().best[bk] || 0;
+  const T = {ri: 0, combo: 0, maxCombo: 0, score: 0, miss: 0, right: 0, n: 0, main: new Set(), cur: new Set(), re: 0};
+  const STAR = [25, 50, 80];
   if (window.__fast) window.__GK = GK;
-  const gb = $('#gb', box); gb.__tal = ok => tally(x.u.id, ok);
-  meta.run(gb, g, miss => {
-    earn(x, 15, miss ? 10 : 20); bump('game'); sfx.win(); if (!miss) confetti();
-    box.innerHTML = `<div class="panel result"><div class="big">${miss ? '🎮' : '💯'}</div><h1>${miss ? '試煉通過！' : '完美過關，零失誤！'}</h1><p>失誤 ${miss} 次</p>
+  box.innerHTML = `<div class="gm"><div class="gmt">🎮 星際試煉<small>${esc(g.title || '')}${RH[x.u.sid] ? '・' + esc(rh.name) : ''}</small></div>
+    <div class="ghud" id="ghud"><span class="grd" id="grd"></span><span class="gcb" id="gcb"></span><span class="gsc"><b id="gsc">0</b> 分</span>
+      <div class="gsb" id="gsb" role="progressbar" aria-label="分數條（滿格＝全部答對）" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i>${STAR.map((v, k) => `<em style="left:${v}%">${'★'.repeat(k + 1)}</em>`).join('')}</div></div>
+    <div id="gr"></div></div>`;
+  const Q = s => $(s, box), pc = () => Math.min(100, Math.round(T.score / full * 100));
+  const hud = up => {
+    const r = plan[T.ri] || {}, m = mulOf(T.combo, rh.step), c = Q('#gcb'), sb = Q('#gsb'), v = pc();
+    Q('#grd').textContent = r.re ? `第 ${T.ri + 1} 回合・🔁 再挑戰` : `第 ${T.ri + 1} / ${main} 回合`;
+    c.textContent = `🔥 連擊 ${T.combo}・分數 ×${m}`; c.classList.toggle('hot', m > 1); if (up) reflow(c, 'up');
+    Q('#gsc').textContent = T.score; $('i', sb).style.width = v + '%'; sb.setAttribute('aria-valuenow', v);
+    $$('em', sb).forEach((e, k) => e.classList.toggle('on', v >= STAR[k]));
+  };
+  const pop = t => { const d = document.createElement('span'); d.className = 'gpop'; d.textContent = t; Q('#ghud').appendChild(d); setTimeout(() => d.remove(), 1100); };
+  const add = (n, t) => { T.score += n; pop(t); };
+  const tal = r => (ok, part) => {                 // 每次判定：記分、連擊（第一次出現的回合才記進章節紀錄）
+    if (r.count) tally(x.u.id, ok);
+    T.n++;
+    if (ok) { T.right++; T.combo++; T.maxCombo = Math.max(T.maxCombo, T.combo); const m = mulOf(T.combo, rh.step), pts = Math.round(100 * m * (part ? part[1] : 1));
+      add(pts, `+${pts}${m > 1 ? `（×${m}）` : ''}`); hud(m > mulOf(T.combo - 1, rh.step)); }
+    else { T.miss++; T.combo = 0; const pts = part ? 100 * part[0] : 0; if (pts) add(pts, `+${pts}（排對 ${part[0]} 個）`); hud(); }
+  };
+  const intro = () => {                            // 回合開場：回合名稱、這回合有幾題、按「開始」才計時
+    const r = plan[T.ri];
+    Q('#gr').innerHTML = `<div class="ground pop"><div class="grn">${r.re ? '🔁 再挑戰回合' : `第 ${T.ri + 1} 回合`}</div><h2>${esc(r.t)}</h2>
+      <p>${esc(r.re ? `剛才失誤的 ${r.keys.length} 題再挑戰一次，答對可以把分數追回來！` : briefOf(r, g))}</p>
+      ${T.ri === 0 ? `<p class="grh">${esc(rh.name)}：${esc(rh.tip)}</p>` : ''}${T.combo > 1 ? `<p class="mute sm">🔥 連擊 ${T.combo} 會接著算！</p>` : ''}
+      <div class="row c"><button class="btn pulse" id="rgo">${T.ri === 0 ? '開始試煉 ▶' : '開始 ▶'}</button></div></div>`;
+    Q('#rgo').onclick = start; hud();
+  };
+  const start = () => {
+    const r = plan[T.ri]; T.cur = new Set(); sfx.tap();
+    Q('#gr').innerHTML = `<p class="mute gask">${esc(GK[r.k].ask(g, r))}</p><div id="gb"></div>`;
+    const gb = Q('#gb'); gb.__tal = tal(r); gb.__rh = rh;
+    gb.__miss = k => { T.cur.add(k); if (!r.re) T.main.add(k); };
+    gb.__bonus = (n, t) => { add(n, `${t} +${n}`); hud(); };
+    GK[r.k].run(gb, g, next, r);
+  };
+  const next = () => {
+    const r = plan[T.ri];
+    if (T.ri + 1 >= plan.length) {                 // 主要回合結束：失誤的項目做「再挑戰回合」（最多 2 回合，每回合最多 4 題）
+      const keys = [...(r.re ? T.cur : T.main)];
+      if (!keys.length || T.re >= 2) return result();
+      T.re++; plan.push({k: 'quick', t: '🔁 再挑戰回合', keys: shuffle(keys).slice(0, 4), re: true});
+    }
+    T.ri++; window.scrollTo(0, 0); intro();
+  };
+  const result = () => {
+    const v = T.score / full, stars = v >= STAR[2] / 100 ? 3 : v >= STAR[1] / 100 ? 2 : v >= STAR[0] / 100 ? 1 : 0, perfect = !T.miss, p = P(), rec = T.score > best0;
+    if (rec) p.best[bk] = T.score;
+    earn(x, 15 + 5 * plan.length, 10 + 5 * stars); bump('game'); sfx.win(); if (perfect) confetti();
+    box.innerHTML = `<div class="panel result"><div class="big">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div><h1>${perfect ? '完美過關，零失誤！' : stars === 3 ? '試煉大成功！' : '試煉通過！'}</h1>
+      <p class="tsc"><b>${T.score}</b> 分　${rec ? (best0 ? `🏆 新紀錄！（之前 ${best0} 分）` : '🏆 第一次的紀錄！') : `最高紀錄 ${best0} 分`}</p>
+      <p>${plan.length} 回合・答對 ${T.right} / ${T.n}・最高連擊 ${T.maxCombo}・失誤 ${T.miss}</p>
       ${g.recap ? `<div class="exp good">🧠 記起來：${md(g.recap)}</div>` : ''}<div class="row c" style="margin-top:14px"><button class="btn pulse" id="go">繼續 →</button></div></div>`;
-    $('#go', box).onclick = () => done({miss});
-  });
+    $('#go', box).onclick = () => { document.onkeydown = null; done({miss: T.miss, score: T.score, stars}); };
+  };
+  document.onkeydown = e => {                      // 鍵盤：Enter＝確定／下一步，1～9 選類別或選項；隕石充能後空白鍵擊碎
+    if (e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
+    const gb = Q('#gb'); if (gb && gb.__key && gb.__key(e)) return;
+    if (e.key === 'Enter') { if (e.target && e.target.tagName === 'BUTTON') return;
+      const b = [Q('#cf'), Q('#nx'), Q('#rgo'), Q('#go')].find(b => b && !b.disabled && !b.closest('[hidden]')); if (b) { e.preventDefault(); b.click(); } return; }
+    const k = '123456789'.indexOf(e.key); if (k < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    const b = $$('#gb .bk:not([disabled]), #gb .opt:not([disabled]), #gb .bb:not([disabled]), #gb .mc:not([disabled])', box)[k]; if (b) b.click();
+  };
+  intro();
+}
+function quickQs(g, keys) {                       // 快問快答：用小遊戲的資料出四選一，每個錯誤選項都寫出原因
+  const mk = (key, q, right, cands, exp) => { const seen = new Set([right]), w = [];
+    shuffle(cands).forEach(c => { if (w.length < 3 && c.t && !seen.has(c.t)) { seen.add(c.t); w.push(c); } });
+    return {key, q, right, wrongs: w.map(c => c.t), whys: w.map(c => c.why), exp}; };
+  if (g.type === 'match') return keys.map(i => { const P2 = g.pairs.map(p => p.map(plain)), [a, b] = P2[i], rest = P2.filter((_, j) => j !== i);
+    return Math.random() < 0.5 ? mk(i, `「${a}」配哪一個？`, b, rest.map(p => ({t: p[1], why: `這是「${p[0]}」的說明。`})), `「${a}」── ${b}`)
+      : mk(i, `「${b}」說的是哪一個？`, a, rest.map(p => ({t: p[0], why: `「${p[0]}」說的是：${p[1]}`})), `「${a}」── ${b}`); });
+  if (g.type === 'sort') return keys.map(i => { const it = g.items[i], t = plain(it[0]), B = g.buckets.map(plain);
+    const ex = k => (g.items.find(o => o[1] === k) || [])[0];
+    return mk(i, `「${t}」屬於哪一類？`, B[it[1]], B.map((b, k) => ({t: b, k})).filter(c => c.k !== it[1]).map(c => ({t: c.t, why: ex(c.k) ? `「${c.t}」的例子是「${plain(ex(c.k))}」；「${t}」不屬於這一類。` : `「${t}」不屬於「${c.t}」。`})),
+      `「${t}」屬於「${B[it[1]]}」。`); });
+  const I = g.items.map(plain), dup = t => I.filter(o => o === t).length > 1;
+  return keys.map(j => mk(j, j === 0 ? '排在最前面（第 1 個）的是哪一個？' : dup(I[j - 1]) ? `第 ${j + 1} 個是哪一個？` : `排在「${I[j - 1]}」後面的是哪一個？`, I[j],
+    I.map((t, k) => ({t, k})).filter(c => c.k !== j && c.k !== j - 1).map(c => ({t: c.t, why: `「${c.t}」排在第 ${c.k + 1} 個。`})), `第 ${j + 1} 個是「${I[j]}」。正確順序：${I.join(' → ')}`));
+}
+function gQuick(box, g, fin, r = {}) {
+  const qs = quickQs(g, r.keys || []), rh = box.__rh || {}; let i = 0, miss = 0, t0 = 0, cur = null;
+  const draw = () => {
+    const q = qs[i]; cur = {q, opts: shuffle([q.right, ...q.wrongs]), pick: -1, done: false};
+    box.innerHTML = `<div class="gq"><p class="mute sm c">第 ${i + 1} / ${qs.length} 題${rh.race ? '・⏱ 越快答對加分越多' : ''}</p>${g.type === 'order' && g.ask ? `<p class="mute sm c">排序規則：${esc(g.ask)}</p>` : ''}
+      <div class="qbox">${esc(q.q)}</div>${optsHTML(cur.opts)}${CONFIRM}<div id="gf" aria-live="polite"></div></div>`;
+    $('.gq', box).__right = q.right; t0 = performance.now();      // __right：給自動測試用
+  };
+  box.onclick = e => {
+    if (!cur || cur.done) return;
+    if (e.target.closest('#cf')) {
+      if (cur.pick < 0) return; cur.done = true;
+      const q = cur.q, ok = cur.opts[cur.pick] === q.right; revealOpts(box, q, cur.opts, cur.pick);
+      if (!ok) { miss++; miss$(box, q.key); }
+      ok ? sfx.ok() : sfx.no();
+      gsay(box, ok ? `<b class="ok">✔ 答對了！</b>${md(q.exp)}` : `<b class="no">✘ 答錯了。</b>正確答案是「<b>${esc(q.right)}</b>」：${md(q.exp)}<br><span class="sm">每個選項為什麼錯，都寫在選項下面。</span>`, ok);
+      if (ok && rh.race) bonus$(box, Math.max(0, Math.round(50 * (1 - Math.max(0, (performance.now() - t0) / 1000 - 2) / 8))), '⏱ 速度加分');
+      return nextBtn($('#gf', box), i + 1 < qs.length ? '下一題 →' : '完成這回合 →', !ok, () => { if (++i >= qs.length) return fin(miss); draw(); });
+    }
+    const b = e.target.closest('.opt'); if (!b || b.disabled) return; cur.pick = +b.dataset.i; pickOpt(box, b);
+  };
+  draw();
+}
+function gTimeline(box, g, fin) {                  // 時間軸：先放好一張當起點，其他卡片一張一張插進正確的位置（每張一次機會）
+  const I = g.items, n = I.length, words = isWords(g), order = shuffle([...Array(n).keys()]), placed = [order.shift()];
+  let cur = order.shift(), gap = -1, judged = false, miss = 0, fresh = -1;
+  const seq = () => placed.slice().sort((a, b) => a - b);
+  const txt = arr => arr.map(k => I[k]).join('\u0001');
+  const ins = (P2, at, k) => [...P2.slice(0, at), k, ...P2.slice(at)];
+  const draw = () => {
+    const P2 = seq(), ans = P2.filter(k => k < cur).length, okAt = at => txt(ins(P2, at, cur)) === txt(ins(P2, ans, cur));
+    const gapB = at => `<button class="tlg ${judged ? (okAt(at) ? 'ok' : at === gap ? 'no' : '') : at === gap ? 'sel' : ''}" data-g="${at}" ${judged ? 'disabled' : ''} aria-label="放在第 ${at + 1} 個位置">${judged && okAt(at) ? '✔' : judged && at === gap ? '✘' : '＋'}</button>`;
+    box.innerHTML = `<div class="tlc">${judged ? '這張卡片' : '把這張卡片放上時間軸'}：<b>${md(I[cur])}</b><small>（第 ${placed.length} / ${n - 1} 張）</small></div>` +
+      `<div class="tl ${words ? 'words' : ''}">${gapB(0)}${P2.map((k, j) => `<div class="tli ${k === fresh ? 'new' : ''}">${md(I[k])}</div>${gapB(j + 1)}`).join('')}</div>` +
+      (judged ? '' : `<div class="row c cfrow"><button class="btn" id="cf" ${gap < 0 ? 'disabled' : ''}>${gap < 0 ? '先點「＋」選位置' : '放在這裡 ✔'}</button></div>`) + '<div id="gf" aria-live="polite"></div>';
+    const tl = $('.tl', box); tl.__ans = ans;      // __ans：正確的空格（給自動測試用）
+    return {P2, ans, okAt};
+  };
+  const where = (P2, k) => { const a = P2.filter(o => o < k).pop(), b = P2.find(o => o > k);
+    return a === undefined ? `排在最前面（「${md(I[b])}」之前）` : b === undefined ? `排在最後面（「${md(I[a])}」之後）` : `排在「${md(I[a])}」和「${md(I[b])}」之間`; };
+  box.onclick = e => {
+    if (judged) return;
+    if (e.target.closest('#cf')) {
+      if (gap < 0) return; judged = true;
+      const {P2, okAt} = draw(), ok = okAt(gap);
+      if (!ok) { miss++; miss$(box, cur); }
+      ok ? sfx.ok() : sfx.no();
+      gsay(box, ok ? `<b class="ok">✔ 放對了！</b>「${md(I[cur])}」${where(P2, cur)}。` : `<b class="no">✘ 放錯位置了。</b>「${md(I[cur])}」應該${where(P2, cur)}（完整順序的第 ${cur + 1} 個），綠色的「✔」才是正確位置。`, ok);
+      return nextBtn($('#gf', box), order.length ? '下一張 →' : '完成這回合 →', !ok, () => {
+        placed.push(cur); fresh = cur; gap = -1; judged = false;
+        if (!order.length) return fin(miss);
+        cur = order.shift(); draw();
+      });
+    }
+    const b = e.target.closest('.tlg'); if (!b || b.disabled) return;
+    gap = +b.dataset.g; sfx.tap(); draw();
+  };
+  draw();
 }
 function gMemory(box, g, fin) {                  // 記憶翻牌：先記住說明牌的位置，蓋牌後依照題目找出對的那一張
   const cards = shuffle(g.pairs.map((p, i) => ({i, t: p[1]}))), order = shuffle(g.pairs.map((_, i) => i)), solved = new Set();
@@ -641,11 +806,11 @@ function gMemory(box, g, fin) {                  // 記憶翻牌：先記住說�
     if (phase === 0 || judged) return;
     if (e.target.closest('#cf')) {
       if (pick < 0) return;
-      judged = true; const want = order[qi], c = cards[pick], ok = c.i === want; if (!ok) miss++;
+      judged = true; const want = order[qi], c = cards[pick], ok = c.i === want; if (!ok) { miss++; miss$(box, want); }
       ok ? sfx.ok() : sfx.no(); draw();
       gsay(box, ok ? `<b class="ok">✔ 找到了！</b>「${md(g.pairs[want][0])}」── ${md(g.pairs[want][1])}`
         : `<b class="no">✘ 翻錯了。</b>這張是「${md(c.t)}」，那是「${md(g.pairs[c.i][0])}」的說明。<br>「${md(g.pairs[want][0])}」的說明是綠色那張：${md(g.pairs[want][1])}`, ok);
-      return nextBtn($('#gf', box), qi + 1 < order.length ? '下一張 →' : '完成 →', !ok, () => { solved.add(want); qi++; pick = -1; judged = false; if (qi >= order.length) return fin(miss); draw(); });
+      return nextBtn($('#gf', box), qi + 1 < order.length ? '下一張 →' : '完成這回合 →', !ok, () => { solved.add(want); qi++; pick = -1; judged = false; if (qi >= order.length) return fin(miss); draw(); });
     }
     const b = e.target.closest('.mc'); if (!b || b.disabled) return;
     pick = +b.dataset.k; sfx.tap(); $$('.mc', box).forEach(o => o.classList.toggle('sel', o === b));
@@ -667,11 +832,11 @@ function gBubbles(box, g, fin) {
     if (judged) return;
     if (e.target.closest('#cf')) {
       if (pick < 0) return;
-      judged = true; const want = order[qi], p = bubbles[pick].i, ok = p === want; if (!ok) miss++;
+      judged = true; const want = order[qi], p = bubbles[pick].i, ok = p === want; if (!ok) { miss++; miss$(box, want); }
       ok ? sfx.zap() : sfx.no(); draw();
       gsay(box, ok ? `<b class="ok">✔ 命中！</b>「${md(g.pairs[want][0])}」── ${md(g.pairs[want][1])}`
         : `<b class="no">✘ 打錯泡泡了。</b>這顆泡泡說的是「${md(g.pairs[p][0])}」，不是「${md(g.pairs[want][0])}」。<br>「${md(g.pairs[want][0])}」是綠色那顆：${md(g.pairs[want][1])}`, ok);
-      return nextBtn($('#gf', box), qi + 1 < order.length ? '下一個目標 →' : '完成 →', !ok, () => { gone.add(want); qi++; pick = -1; judged = false; if (qi >= order.length) return fin(miss); draw(); });
+      return nextBtn($('#gf', box), qi + 1 < order.length ? '下一個目標 →' : '完成這回合 →', !ok, () => { gone.add(want); qi++; pick = -1; judged = false; if (qi >= order.length) return fin(miss); draw(); });
     }
     const b = e.target.closest('.bb'); if (!b || b.disabled) return;
     pick = +b.dataset.k; sfx.tap(); $$('.bb', box).forEach(o => o.classList.toggle('sel', o === b));
@@ -679,33 +844,62 @@ function gBubbles(box, g, fin) {
   };
   draw();
 }
-function gMeteor(box, g, fin) {
-  const items = shuffle(g.items), B = k => md(g.buckets[k]); let i = 0, miss = 0, pick = -1, judged = false;
-  box.innerHTML = `<div class="sky" id="sky"></div><div class="bks n${g.buckets.length}">${g.buckets.map((b, k) => `<button class="bk" data-k="${k}">${md(b)}</button>`).join('')}</div>
+/* 隕石攔截：選隕石上的東西屬於哪一類，按「確定分類」。分對了就充能，點隕石（或按空白鍵）擊碎它，落地前越早擊碎加分越多（數學加倍）；
+   沒點也會在落地時自動擊碎，不扣分。分錯隕石就撞毀，顯示正確的類別。減少動態、自動測試時隕石不落下，分對直接擊碎。 */
+function gMeteor(box, g, fin, r = {}) {
+  const rh = box.__rh || {}, act = actOK(), idx = r.idx || shuffle(g.items.map((_, k) => k)), B = k => md(g.buckets[k]);
+  const fall = Math.round((rh.fall || 8000) * (r.fast ? 0.7 : 1));
+  let i = 0, miss = 0, pick = -1, judged = false, armed = false, t0 = 0, tok = 0;
+  box.innerHTML = `<div class="sky" id="sky"></div><div class="bks n${g.buckets.length}">${g.buckets.map((b, k) => `<button class="bk" data-k="${k}"><small class="bkn">${k + 1}</small>${md(b)}</button>`).join('')}</div>
     <div class="row c cfrow"><button class="btn" id="cf" disabled>先選一個類別</button></div><div id="gf" aria-live="polite"></div><p class="mute sm" id="gi"></p>`;
-  const sky = $('#sky', box);
-  const info = () => { $('#gi', box).textContent = `第 ${i + 1} / ${items.length} 顆　失誤 ${miss}`; };
+  const sky = $('#sky', box), cf = $('#cf', box);
+  const info = () => { $('#gi', box).textContent = `第 ${i + 1} / ${idx.length} 顆　失誤 ${miss}`; };
+  const prog = () => act ? Math.min(1, (performance.now() - t0) / fall) : 1;     // 隕石落下的進度：0 剛出現、1 落地
+  const freeze = m => { m.style.top = getComputedStyle(m).top; m.classList.add('stop'); };
+  const after = () => nextBtn($('#gf', box), i + 1 < idx.length ? '下一顆 →' : '完成這回合 →', false, () => { if (++i >= idx.length) return fin(miss); spawn(); });
+  const smash = au => {                            // 擊碎：光束＋爆炸；越早擊碎加分越多（落地自動擊碎不加分）
+    if (!armed) return; armed = false; tok++;
+    const m = $('#met', sky), y = prog(), it = g.items[idx[i]];
+    if (m) { if (act) { freeze(m); const lz = document.createElement('i'); lz.className = 'lz'; lz.style.height = Math.max(8, 100 - parseFloat(m.style.top) / sky.clientHeight * 100) + '%'; sky.appendChild(lz); } m.classList.remove('armed'); m.classList.add('boom'); m.disabled = true; }
+    if (rh.pair) { const pp = document.createElement('span'); pp.className = 'pp'; pp.innerHTML = `${md(it[0])} ⟷ ${B(it[1])}`; sky.appendChild(pp); }
+    sfx.zap();
+    if (act && !au) bonus$(box, Math.round(50 * (rh.speed || 1) * (1 - y)), '☄️ 提早擊碎');
+    if (au && act) { const f = $('#gf .exp', box); if (f) f.insertAdjacentHTML('beforeend', '<br><span class="sm">⌛ 隕石落地前自動擊碎了（沒有提早擊碎加分）。</span>'); }
+    after();
+  };
   const spawn = () => {
-    pick = -1; judged = false; gsay(box, '');
+    pick = -1; judged = false; armed = false; tok++; gsay(box, '');
     $$('.bk', box).forEach(b => { b.classList.remove('sel', 'good', 'no'); b.disabled = false; });
-    const cf = $('#cf', box); cf.disabled = true; cf.textContent = '先選一個類別'; cf.parentNode.hidden = false;
-    sky.innerHTML = `<div class="met" style="animation-duration:${window.__fast ? 600 : Math.max(6, 10 - i * 0.4)}s"><i>☄️</i><span>${md(items[i][0])}</span></div>`;
-    sky.firstChild.onanimationend = () => { const m = $('.met', sky); if (m && !judged) m.classList.add('wait'); };   // 落到底就停住等你作答，不會自動跳過
+    cf.disabled = true; cf.textContent = '先選一個類別'; cf.parentNode.hidden = false;
+    const it = g.items[idx[i]];
+    sky.innerHTML = `<button class="met${act ? '' : ' still'}" id="met" style="--fall:${fall}ms" aria-label="隕石：${esc(plain(it[0]))}"><i>☄️</i><span>${md(it[0])}</span></button>`;
+    const m = $('#met', sky); t0 = performance.now();
+    m.addEventListener('animationend', e => { if (e.target === m && e.animationName === 'fall2' && !judged) m.classList.add('wait'); });   // 落到底就停住等你作答，不會自動跳過
     info();
   };
+  box.__key = e => { if (e.key === ' ' && armed) { e.preventDefault(); if (!e.repeat) smash(false); return true; } return false; };
+  sky.onpointerdown = e => { if (!e.target.closest('#met')) return; if (armed) { e.preventDefault(); smash(false); } else if (!judged) toast('先選類別、按「確定分類」充能，才能擊碎隕石！'); };
   box.onclick = e => {
+    if (e.target.closest('#met')) { if (armed) smash(false); return; }   // 鍵盤 Enter／空白鍵按在隕石上
     if (judged) return;
     const b = e.target.closest('.bk');
-    if (b) { pick = +b.dataset.k; sfx.tap(); $$('.bk', box).forEach(o => o.classList.toggle('sel', o === b)); const cf = $('#cf', box); cf.disabled = false; cf.textContent = '發射 ✔'; return; }
+    if (b) { pick = +b.dataset.k; sfx.tap(); $$('.bk', box).forEach(o => o.classList.toggle('sel', o === b)); cf.disabled = false; cf.textContent = '確定分類 ✔'; return; }
     if (!e.target.closest('#cf') || pick < 0) return;
-    judged = true; const it = items[i], ok = pick === it[1], m = $('.met', sky);
-    if (m) { m.style.top = getComputedStyle(m).top; m.style.animationPlayState = 'paused'; m.classList.remove('wait'); }
+    judged = true; const it = g.items[idx[i]], ok = pick === it[1], m = $('#met', sky);
     $$('.bk', box).forEach(o => { o.disabled = true; o.classList.remove('sel'); });
-    $(`.bk[data-k="${it[1]}"]`, box).classList.add('good'); $('#cf', box).parentNode.hidden = true;
-    if (ok) { sfx.zap(); if (m) m.classList.add('boom'); } else { miss++; sfx.no(); $(`.bk[data-k="${pick}"]`, box).classList.add('no'); }
-    info();
-    gsay(box, ok ? `<b class="ok">✔ 擊碎！</b>「${md(it[0])}」屬於「${B(it[1])}」。` : `<b class="no">✘ 分錯類了。</b>「${md(it[0])}」屬於「${B(it[1])}」，不是「${B(pick)}」。`, ok);
-    nextBtn($('#gf', box), i + 1 < items.length ? '下一顆 →' : '完成 →', !ok, () => { if (++i >= items.length) return fin(miss); spawn(); });
+    $(`.bk[data-k="${it[1]}"]`, box).classList.add('good'); cf.parentNode.hidden = true;
+    if (!ok) {
+      miss++; miss$(box, idx[i]); sfx.no(); $(`.bk[data-k="${pick}"]`, box).classList.add('no');
+      if (m) { if (act) freeze(m); m.classList.remove('wait'); m.classList.add('crash'); m.disabled = true; }
+      info();
+      gsay(box, `<b class="no">✘ 分錯類了，隕石撞上來了！</b>「${md(it[0])}」屬於「${B(it[1])}」（綠色那個），不是「${B(pick)}」。`, false);
+      return nextBtn($('#gf', box), i + 1 < idx.length ? '下一顆 →' : '完成這回合 →', true, () => { if (++i >= idx.length) return fin(miss); spawn(); });
+    }
+    info(); armed = true;
+    if (!act) { gsay(box, `<b class="ok">✔ 擊碎！</b>「${md(it[0])}」屬於「${B(it[1])}」。`, true); return smash(true); }
+    if (m) { m.classList.remove('wait'); m.classList.add('armed'); m.setAttribute('aria-label', '擊碎隕石'); }
+    gsay(box, `<b class="ok">✔ 分類正確！</b>「${md(it[0])}」屬於「${B(it[1])}」。<br>⚡ 充能完成：<b>點隕石（或按空白鍵）擊碎它</b>，越早擊碎加分越多！`, true);
+    const my = ++tok; later(() => { if (my === tok) smash(true); }, Math.max(0, fall - (performance.now() - t0)) + 1200);   // 落地還沒擊碎：自動擊碎
   };
   spawn();
 }
@@ -726,10 +920,11 @@ function gStars(box, g, fin) {
     lines(judged ? want.map((_, k) => k) : seq);
   };
   const judge = () => {
-    judged = true; const bad = want.map((t, j) => seq[j] === j ? '' : `第 ${j + 1} 個應該是「${md(t)}」，你放了「${md(want[seq[j]])}」。`).filter(Boolean);
+    judged = true; const badJ = want.map((_, j) => j).filter(j => seq[j] !== j), bad = badJ.map(j => `第 ${j + 1} 個應該是「${md(want[j])}」，你放了「${md(want[seq[j]])}」。`);
+    badJ.forEach(j => miss$(box, j));
     bad.length ? sfx.no() : sfx.ok(); draw();
-    gsay(box, bad.length ? `<b class="no">✘ 有 ${bad.length} 個位置排錯了</b><br>${bad.join('<br>')}<br>星座已經換成正確的順序。` : '<b class="ok">✔ 順序完全正確！</b>星座連起來了。', !bad.length);
-    nextBtn($('#gf', box), '完成 →', bad.length > 0, () => fin(bad.length));
+    gsay(box, bad.length ? `<b class="no">✘ 有 ${bad.length} 個位置排錯了</b><br>${bad.join('<br>')}<br>星座已經換成正確的順序。` : '<b class="ok">✔ 順序完全正確！</b>星座連起來了。', !bad.length, [n - bad.length, n]);
+    nextBtn($('#gf', box), '完成這回合 →', bad.length > 0, () => fin(bad.length));
   };
   box.onclick = e => {
     if (judged) return;
@@ -741,25 +936,26 @@ function gStars(box, g, fin) {
   draw();
 }
 function gSentence(box, g, fin) {
-  const want = g.items, pool = shuffle(want.map(t => ({t}))); let seq = [], judged = false;
+  const want = g.items, n = want.length, pool = shuffle(want.map(t => ({t}))); let seq = [], judged = false;
   const draw = () => {
     const allOk = judged && want.every((t, j) => pool[seq[j]].t === t);
     box.innerHTML = `<div class="sent">${want.map((t, j) => j < seq.length ? `<span class="w ${judged ? (pool[seq[j]].t === t ? 'on' : 'no') : 'full'}" ${judged ? '' : `data-j="${j}"`}>${esc(pool[seq[j]].t)}</span>` : '<span class="w">＿</span>').join('')}</div>` +
       (judged ? (allOk ? '' : `<div class="sent ans">${want.map(t => `<span class="w on">${esc(t)}</span>`).join('')}</div>`)
         : `<div class="chips">${pool.map((p, k) => `<button class="chip2" data-k="${k}" ${seq.includes(k) ? 'disabled' : ''}>${esc(p.t)}</button>`).join('')}</div>
         <p class="mute sm c">點字詞依序放進句子；點句子裡的字可以拿回來。排好再按「確定作答」。</p>
-        <div class="row c cfrow"><button class="btn" id="cf" ${seq.length === want.length ? '' : 'disabled'}>${seq.length === want.length ? '確定作答 ✔' : '先把句子排完'}</button></div>`) +
+        <div class="row c cfrow"><button class="btn" id="cf" ${seq.length === n ? '' : 'disabled'}>${seq.length === n ? '確定作答 ✔' : '先把句子排完'}</button></div>`) +
       '<div id="gf" aria-live="polite"></div>';
   };
   const judge = () => {
-    judged = true; const bad = want.map((t, j) => pool[seq[j]].t === t ? '' : `第 ${j + 1} 個應該是「${esc(t)}」，你放了「${esc(pool[seq[j]].t)}」。`).filter(Boolean);
+    judged = true; const badJ = want.map((_, j) => j).filter(j => pool[seq[j]].t !== want[j]), bad = badJ.map(j => `第 ${j + 1} 個應該是「${esc(want[j])}」，你放了「${esc(pool[seq[j]].t)}」。`);
+    badJ.forEach(j => miss$(box, j));
     bad.length ? sfx.no() : sfx.ok(); draw();
-    gsay(box, bad.length ? `<b class="no">✘ 有 ${bad.length} 個位置放錯了</b><br>${bad.join('<br>')}<br>正確的句子在第二行。` : '<b class="ok">✔ 句子完全正確！</b>', !bad.length);
-    nextBtn($('#gf', box), '完成 →', bad.length > 0, () => fin(bad.length));
+    gsay(box, bad.length ? `<b class="no">✘ 有 ${bad.length} 個位置放錯了</b><br>${bad.join('<br>')}<br>正確的句子在第二行。` : '<b class="ok">✔ 句子完全正確！</b>', !bad.length, [n - bad.length, n]);
+    nextBtn($('#gf', box), '完成這回合 →', bad.length > 0, () => fin(bad.length));
   };
   box.onclick = e => {
     if (judged) return;
-    if (e.target.closest('#cf')) { if (seq.length === want.length) judge(); return; }
+    if (e.target.closest('#cf')) { if (seq.length === n) judge(); return; }
     const w = e.target.closest('.w[data-j]'); if (w) { seq.splice(+w.dataset.j, 1); sfx.tap(); return draw(); }
     const b = e.target.closest('.chip2'); if (!b || b.disabled) return; seq.push(+b.dataset.k); sfx.tap(); draw();
   };
@@ -778,10 +974,11 @@ function gLink(box, g, fin) {
       '<div id="gf" aria-live="polite"></div>';
   };
   const judge = () => {
-    judged = true; const bad = Ls.filter(p => pair[p.i] !== p.i).map(p => `「${md(p.t)}」應該配「${md(g.pairs[p.i][1])}」；你配的「${md(g.pairs[pair[p.i]][1])}」其實是在說「${md(g.pairs[pair[p.i]][0])}」。`);
+    judged = true; const badP = Ls.filter(p => pair[p.i] !== p.i), bad = badP.map(p => `「${md(p.t)}」應該配「${md(g.pairs[p.i][1])}」；你配的「${md(g.pairs[pair[p.i]][1])}」其實是在說「${md(g.pairs[pair[p.i]][0])}」。`);
+    badP.forEach(p => miss$(box, p.i));
     bad.length ? sfx.no() : sfx.ok(); draw();
-    gsay(box, bad.length ? `<b class="no">✘ 有 ${bad.length} 組配錯了</b><br>${bad.join('<br>')}<br>右邊卡片的代號已經換成正確的配對。` : '<b class="ok">✔ 全部配對正確！</b>', !bad.length);
-    nextBtn($('#gf', box), '完成 →', bad.length > 0, () => fin(bad.length));
+    gsay(box, bad.length ? `<b class="no">✘ 有 ${bad.length} 組配錯了</b><br>${bad.join('<br>')}<br>右邊卡片的代號已經換成正確的配對。` : '<b class="ok">✔ 全部配對正確！</b>', !bad.length, [n - bad.length, n]);
+    nextBtn($('#gf', box), '完成這回合 →', bad.length > 0, () => fin(bad.length));
   };
   box.onclick = e => {
     if (judged) return;

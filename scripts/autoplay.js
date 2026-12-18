@@ -48,7 +48,7 @@ async function playOne(uid, part = 'all', wrong = false) {
       if (nx) {
         if (nx.disabled) continue;
         const fb = $('#sc .exp.good, #sc .exp.err'); if (!fb) return { uid, err: '判定後沒有說明' };
-        if ($('.bt') || $('.chk')) { const e = whyMissing($('.bt') ? $('#qa') : $('.chk')); if (e) return { uid, err: e }; }
+        if ($('.bt') || $('.chk') || $('.gq')) { const e = whyMissing($('.bt') ? $('#qa') : $('.chk') || $('.gq')); if (e) return { uid, err: e }; }
         if (fb.classList.contains('err')) wrongSeen++;
         checked++; nx.click(); continue;
       }
@@ -95,8 +95,15 @@ async function playOne(uid, part = 'all', wrong = false) {
       }
       if ($('.lcard') && $('#go')) { $('#go').click(); continue; }  // 「記住了」或收進圖鑑
       if (res && $('#go')) { $('#go').click(); continue; }            // 小遊戲結算
-      if ($('.gm')) {
+      if ($('.gm')) {                                                // 試煉：3～5 回合（每回合先按「開始」）
         const g = L.game, cf = $('#cf'), ready = cf && !cf.disabled && !cf.closest('[hidden]');
+        if ($('#rgo')) { seen.add('round'); $('#rgo').click(); continue; }
+        if ($('.gq')) { seen.add('quick2');                           // 快問快答（再挑戰回合也是）：答案由畫面上的 __right 提供
+          if ($('.gq .opt.sel') && ready) { commit(cf, '快問快答'); continue; }
+          const right = $('.gq').__right, bad = once('game'), o = $$('.gq .opt').find(x => (tx(x.querySelector('.ot')) === norm(right)) !== bad); if (!o) return { uid, err: 'quick2 option' }; o.click(); continue; }
+        if ($('.tl')) { seen.add('timeline');                         // 時間軸：正確的空格由 __ans 提供
+          if (ready) { commit(cf, '時間軸'); continue; }
+          const want = $('.tl').__ans, gs = $$('.tlg:not([disabled])'), bad = once('game') && gs.length > 1, b = gs.find(x => (+x.dataset.g === want) !== bad); if (b) b.click(); continue; }
         if ($('#cover')) { seen.add('memory'); $('#cover').click(); continue; }
         if ($('.mc')) { seen.add('memory');
           if ($('.mc.sel') && ready) { commit(cf, '記憶翻牌'); continue; }

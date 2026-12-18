@@ -238,7 +238,7 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 @keyframes drift{from{transform:translate(-9px,7px)}to{transform:translate(9px,-9px)}}
 .bb.pop{animation:popout .3s forwards} @keyframes popout{to{transform:scale(1.6); opacity:0}}
 .sky{position:relative; height:250px; border-radius:14px; background:linear-gradient(#060a1c,#151d48); overflow:hidden; border:1px solid var(--line); margin-bottom:10px; display:grid; place-items:center}
-.met{position:absolute; left:50%; top:36%; transform:translate(-50%,-100%); text-align:center; max-width:88%; animation:fall2 linear forwards}
+.met{position:absolute; left:50%; top:36%; transform:translate(-50%,-100%); text-align:center; max-width:88%; animation:fall2 var(--fall,8s) linear forwards; background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer; touch-action:manipulation}
 @keyframes fall2{from{top:36%}to{top:100%}}
 .met i{font-size:2rem; font-style:normal; display:block; line-height:1}
 .met span{display:inline-block; background:#fb923c; color:#1a1a2e; font-weight:800; border-radius:12px; padding:6px 12px}
@@ -376,7 +376,7 @@ td,th{padding:6px 8px; border-bottom:1px solid var(--line); text-align:left}
   .dsides{grid-template-columns:1fr} .dside.a{transform:rotate(180deg)}
   .fe{font-size:3.6rem}
 }
-@media (prefers-reduced-motion:reduce){*:not(.met){animation-duration:.01s!important; transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important; transition:none!important}}
 
 /* ===== 第二批：UI/UX 改善 ===== */
 .cont{display:flex; align-items:center; gap:14px; background:linear-gradient(135deg,#2b2f6e,#1b2450); border:2px solid var(--c); border-radius:var(--r); padding:10px 14px; margin-bottom:10px; transition:transform .15s}
@@ -667,7 +667,7 @@ details.chf[open] summary{border-color:var(--acc)}
   .hangar{display:grid; grid-template-columns:repeat(4,1fr)}
 }
 /* 減少動態效果：系統設定，或在「我的」頁開啟 */
-body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
+body.calm *{animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
 
 /* ---------- RPG 成長系統 ---------- */
 /* 戰鬥：HP 數字、修復與大招按鈕、發動的效果、掉落 */
@@ -751,3 +751,37 @@ body.calm .lvburst,body.calm .lvic,body.calm .spb,body.calm .skb.ult.ready{anima
 .rbn{margin:4px 0 2px; padding:8px 12px; border-radius:12px; background:linear-gradient(90deg,#7f1d1d,#b91c1c); color:#fff; text-align:center; font-weight:700; animation:pop .35s}
 .cons{color:#fbbf24; font-weight:700}
 .revg{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; border-color:#f87171aa; background:linear-gradient(90deg,#3a1020,var(--card))}
+
+/* ---------- 提示詞 B：多回合試煉（回合、連擊倍率、分數條、時間軸、節奏隕石） ---------- */
+.ghud{position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:6px 0 10px; padding:8px 12px 18px; border:1px solid var(--line); border-radius:14px; background:#0b1230}
+.ghud .grd{font-weight:800}
+.ghud .gcb{color:var(--mute); font-weight:700} .ghud .gcb.hot{color:#fb923c} .ghud .gcb.up{animation:pop .35s}
+.ghud .gsc{margin-left:auto; font-variant-numeric:tabular-nums} .ghud .gsc b{font-size:1.25rem; color:#ffd166}
+.gsb{position:relative; flex-basis:100%; height:12px; border-radius:9px; background:#1e2a5a}
+.gsb i{display:block; height:100%; width:0; border-radius:9px; background:linear-gradient(90deg,#38bdf8,#ffd166); transition:width .4s}
+.gsb em{position:absolute; top:13px; transform:translateX(-50%); font-style:normal; font-size:.68rem; line-height:1; color:#475569; white-space:nowrap} .gsb em.on{color:#ffd166}
+.gpop{position:absolute; right:12px; top:-8px; color:#ffd166; font-weight:900; pointer-events:none; text-shadow:0 2px 6px #000c; animation:rise2 1.05s forwards}
+.ground{text-align:center; padding:18px 12px; border:1px dashed #3b4a8a; border-radius:16px; background:radial-gradient(#141b4a,#070b20)}
+.ground .grn{color:var(--mute); font-weight:700; letter-spacing:.1em} .ground h2{margin:4px 0 6px} .ground .grh{color:#fbbf24; font-weight:700}
+.gask{margin:4px 0 8px}
+.tsc b{font-size:1.6rem; color:#ffd166}
+.tl{display:grid; gap:6px; margin:8px 0; padding:10px; border:1px solid var(--line); border-radius:14px; background:radial-gradient(#141b4a,#070b20)}
+.tli{padding:10px 12px; border-radius:12px; background:var(--card2); border-left:4px solid #ffd166; font-weight:700}
+.tli.new{animation:pop .35s; border-left-color:var(--ok)}
+.tlg{min-height:38px; border:2px dashed #3b4a8a; border-radius:10px; background:transparent; color:var(--mute); font-weight:700; touch-action:manipulation}
+.tlg:hover:not(:disabled){border-color:var(--acc); color:var(--acc)} .tlg.sel{border-style:solid; border-color:var(--acc); color:var(--acc); background:#4b3c0a66}
+.tlg.ok{border-style:solid; border-color:var(--ok); color:#86efac; background:#14532d66} .tlg.no{border-style:solid; border-color:var(--bad); color:#fca5a5; background:#5b1a2a66} .tlg:disabled{cursor:default}
+.tl.words{display:flex; flex-wrap:wrap; align-items:center; gap:4px} .tl.words .tli{border-left:0; border-bottom:3px solid #ffd166; padding:8px 10px} .tl.words .tlg{min-width:36px; min-height:44px; padding:0 6px}
+.tlc{text-align:center; margin:4px 0 8px} .tlc b{display:inline-block; margin:4px; padding:8px 14px; border-radius:12px; background:#fb923c; color:#1a1a2e} .tlc small{display:block; color:var(--mute)}
+.met.stop{animation:none}
+.met.still{animation:none; top:62%}
+.met.armed span{background:#ffd166; box-shadow:0 0 0 3px #fff8, 0 0 24px #ffd166; animation:pulse .6s infinite}
+.met.boom{animation:boom .35s forwards}
+.met.crash{animation:crash .45s} .met.crash span{background:#ef4444; color:#fff}
+@keyframes crash{0%,100%{transform:translate(-50%,-100%)}25%{transform:translate(calc(-50% - 8px),-100%) rotate(-8deg)}75%{transform:translate(calc(-50% + 8px),-100%) rotate(8deg)}}
+.met:disabled{cursor:default}
+.lz{position:absolute; left:50%; bottom:0; width:6px; transform:translateX(-50%); border-radius:6px; background:linear-gradient(#fff,#38bdf8); box-shadow:0 0 14px #38bdf8; pointer-events:none; animation:lzf .45s forwards}
+@keyframes lzf{to{opacity:0}}
+.pp{position:absolute; left:50%; top:16%; transform:translateX(-50%); padding:6px 12px; border-radius:12px; background:#14532d; border:1px solid var(--ok); color:#bbf7d0; font-weight:800; white-space:nowrap; pointer-events:none; animation:pop .35s}
+.bk .bkn{display:block; color:var(--mute); font-size:.7rem; font-weight:500}
+@media (pointer:coarse){.tlg,.tl.words .tlg{min-height:48px}}     /* 觸控：時間軸的「＋」也至少 48px */
