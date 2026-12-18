@@ -1034,7 +1034,7 @@ function stepBoss(box, x, done) {
       if (n) { x.drop = (x.drop || 0) + n; x.rage = !!res.rage; save(); }
     } else {                                       // 輸了不歸零：已經答對的題目照樣給安慰獎，並提示「去機庫升級再復仇」
       x.cons = {n: res.right, ...RPG.consolation(res.right)}; if (x.cons.xp) earn(x, x.cons.xp, x.cons.coins);
-      REVENGE = {href: '#/play/' + x.u.id + '/b', name: boss.n, e: boss.e};
+      REVENGE = {who: DB.cur, href: '#/play/' + x.u.id + '/b', name: boss.n, e: boss.e};
     }
     done(res);
   }));
@@ -1053,7 +1053,7 @@ function arena(cfg) {                           // 不屬於單一星球的戰�
       else if (cfg.redo) { const c = {}; res.log.forEach(l => { if (l.ok && l.q.sid) c[l.q.sid] = (c[l.q.sid] || 0) + 1; }); sid = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; n = RPG.DROP.redo; }
       if (res.rage) n += RPG.DROP.rage;
       if (sid && RPG.drop(p.rpg, sid, n)) drop = dropHTML(sid, n, res.rage);
-    } else if (!cfg.timer) REVENGE = {href: cfg.sid ? '#/mix/' + cfg.sid : cfg.back, name: cfg.name, e: cfg.e};
+    } else if (!cfg.timer) REVENGE = {who: DB.cur, href: cfg.sid ? '#/mix/' + cfg.sid : cfg.back, name: cfg.name, e: cfg.e};
     addXP(xp); p.coins += coins; save();
     if (res.win) { sfx.win(); if (res.total && res.right / res.total >= .9) confetti(); }
     app.innerHTML = `<div class="quiz"><div class="panel result"><div class="big">${cfg.timer ? '⏱' : res.win ? '🏆' : '💫'}</div>
@@ -1446,7 +1446,7 @@ function mineHTML() {                            // 「我的」頁：選錯次�
     : '<div class="panel mute">還沒有紀錄。答錯的時候，這裡會整理出你最常掉進去的陷阱，考前看一遍就知道要注意什麼。</div>';
 }
 let meTab = 'ship', FLASH = '';                    // FLASH：剛升級的那張卡片（閃一下）
-let REVENGE = null;                                // 剛才輸掉的戰鬥 {href, name, e}：機庫顯示「回去復仇」（不存檔，打贏任何一場就清掉）
+let REVENGE = null;                                // 剛才輸掉的戰鬥 {who, href, name, e}：輸的那位艦長的機庫顯示「回去復仇」（不存檔，打贏任何一場就清掉）
 
 /* 機庫：太空船／護盾／稱號與徽章 */
 function badgesOf(p) {
@@ -1461,7 +1461,7 @@ function badgesOf(p) {
 function hangarHTML(p) {
   const tabs = [['ship', '🚀 太空船'], ['mod', '⚙️ 升級' + (p.rpg.sp ? `<b class="tdot">${p.rpg.sp}</b>` : '')], ['shield', '🛡️ 護盾'], ['title', '🏅 稱號與徽章']];
   const head = `<div class="chips mtabs" role="tablist">${tabs.map(([k, n]) => `<button class="chip ${meTab === k ? 'on' : ''}" role="tab" aria-selected="${meTab === k}" data-tab="${k}">${n}</button>`).join('')}</div>`
-    + (REVENGE ? `<div class="panel revg"><span>⚔️ 剛才輸給了 ${REVENGE.e} <b>${esc(REVENGE.name)}</b>。升級或換好太空船了嗎？</span><a class="btn sm" href="${REVENGE.href}">回去復仇 ${REVENGE.e}</a></div>` : '');
+    + (REVENGE && REVENGE.who === DB.cur ? `<div class="panel revg"><span>⚔️ 剛才輸給了 ${REVENGE.e} <b>${esc(REVENGE.name)}</b>。升級或換好太空船了嗎？</span><a class="btn sm" href="${REVENGE.href}">回去復仇 ${REVENGE.e}</a></div>` : '');
   if (meTab === 'mod') return head + rpgHTML(p);
   if (meTab === 'shield') {
     const full = p.shields >= HABIT.MAX_SHIELDS;
