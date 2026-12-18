@@ -477,7 +477,7 @@ const setHTML = (q, fold) => { if (!q.set) return ''; const t = q.set;      // �
 const metaHTML = q => q.lv ? `<div class="qmeta"><span class="lvt lv${q.lv}">${'★'.repeat(q.lv)} ${LV[q.lv]}</span></div>` : '';
 const refHTML = q => { const r = (UNITS[q.uid] || {}).ref; if (!r) return '';
   const t = Object.keys(r).filter(k => k !== 'est').map(k => `${esc(k)} ${esc(r[k])}`).join('；');
-  return t ? `<div class="ref">📖 課本在哪裡：${t}${r.est ? '<small>（估計，待對照課本確認）</small>' : ''}</div>` : ''; };
+  return t ? `<div class="ref">📖 課本在哪裡：${t}</div>` : ''; };   // 資料檔的 est: true（出處還是估計值）照樣保留，只是不顯示在玩家畫面上
 const whyOf = (q, o) => o === q.right ? q.exp || '' : (q.whys || [])[q.wrongs.indexOf(o)] || '';
 const optsHTML = (opts, keys = 'ABCD') => `<div class="opts">${opts.map((o, i) => `<button class="opt" data-i="${i}" aria-pressed="false"><span class="k">${keys[i]}</span><span class="ot">${esc(o)}</span></button>`).join('')}</div>`;
 const CONFIRM = '<div class="row c cfrow"><button class="btn" id="cf" disabled>先選一個答案</button></div>';
