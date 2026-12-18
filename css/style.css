@@ -677,6 +677,8 @@ body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-cou
 .rfx{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px}
 .rfx span{padding:3px 10px; border-radius:999px; background:#2a2410; border:1px solid #fbbf24aa; font-size:.85rem}
 .drop{color:var(--acc); font-weight:700}
+.spb{display:inline-block; margin-left:4px; padding:0 9px; border-radius:999px; background:linear-gradient(135deg,#ffd166,#f97316); color:#2a1600; font-size:.8rem; font-weight:800; animation:pulse 2s infinite}
+.tdot{display:inline-block; min-width:18px; margin-left:4px; padding:0 5px; border-radius:99px; background:var(--bad); color:#fff; font-size:.75rem; line-height:1.5}
 /* 艦長升級彈窗 */
 .lvup .lvbox{position:relative; overflow:hidden; border-color:var(--acc); box-shadow:0 0 40px #ffd16655}
 .lvburst{position:absolute; inset:-50%; background:repeating-conic-gradient(#ffd16622 0 10deg,transparent 10deg 20deg); animation:spin 14s linear infinite; pointer-events:none}
@@ -689,4 +691,34 @@ body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-cou
 .lvun{list-style:none; padding:0; margin:10px 0; text-align:left; display:grid; gap:8px}
 .lvun li{background:var(--card2); border:1px solid var(--line); border-radius:12px; padding:8px 12px}
 .lvun small{display:block; color:var(--mute)}
+/* 機庫「升級」：模組與被動卡片，升級前 → 升級後 */
+.rpgh{display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; font-size:1.05rem}
+.rpgh .spn{color:var(--acc); font-size:1.3rem}
+.mats{margin:6px 0; display:flex; flex-wrap:wrap; gap:6px; align-items:center}
+.matc{padding:2px 10px; border-radius:999px; background:var(--card2); border:1px solid var(--line); font-size:.85rem}
+.power{margin:6px 0; padding:8px 12px; border-radius:12px; background:#0006; border:1px solid var(--line)}
+.power b{color:var(--acc)}
+.mods{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-bottom:12px}
+.modc{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:12px; display:grid; gap:6px; align-content:start}
+.modc p{margin:0}
+.modc.on{border-color:#4ade8088}
+.modc.flash{border-color:var(--acc); animation:gold .5s 4 alternate}
+.mh{display:flex; align-items:center; gap:8px} .mh small{margin-left:auto; color:var(--mute); white-space:nowrap} .mic{font-size:1.5rem}
+.pips{display:flex; gap:4px} .pips i{flex:1; height:7px; border-radius:99px; background:#0008; border:1px solid var(--line)}
+.pips i.on{background:linear-gradient(90deg,#ffd166,#f97316); border-color:#f59e0b}
+.mba{font-size:1.05rem} .mba small{display:block; color:var(--mute); font-size:.82rem}
+.mba .old{color:var(--mute)} .mba .new{color:var(--ok); font-size:1.15em}
+.mcost{font-size:.82rem; color:var(--mute)} .mcost .lack{color:var(--bad); font-weight:700}
+.mx{color:var(--acc); font-size:.85rem}
+.modc .btn{justify-self:start}
+.unl{list-style:none; padding:0; display:grid; gap:6px}
+.unl li{display:grid; grid-template-columns:auto 1fr; gap:0 10px; padding:8px 12px; border-radius:12px; background:var(--card); border:1px solid var(--line); opacity:.7}
+.unl li.on{opacity:1; border-color:#4ade8088}
+.unl li small{grid-column:2; color:var(--mute)}
+/* 太空船卡片：屬性與專屬被動 */
+.hangar{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px}
+.shipb{width:auto; gap:2px; padding:10px 8px; text-align:center; align-content:start}
+.shipb .shnm{font-size:.95rem} .shipb .sst{color:var(--txt)} .shipb .spas{line-height:1.35}
+@media (prefers-reduced-motion:reduce){.lvburst,.lvic,.spb,.skb.ult.ready,.modc.flash{animation:none!important}}
+body.calm .lvburst,body.calm .lvic,body.calm .spb,body.calm .skb.ult.ready{animation:none!important}
 .confetti{z-index:110}                           /* 彩帶要蓋在升級彈窗上面 */

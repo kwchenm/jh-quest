@@ -218,7 +218,7 @@ function heroHTML() {
   const p = P(), lv = level(p.xp), a = levelFloor(lv), b = levelFloor(lv + 1);
   const lit = Object.keys(p.core).filter(id => UNITS[id] && stars(id) === 3).length;
   const ti = HABIT.titleOf(mastCount());
-  return `<section class="hero"><div><div class="who">${p.ship} ${esc(DB.cur)}　Lv.${lv} <a class="ttl" href="#/me" title="稱號：精熟 ${mastCount()} 個章節">🏅 ${ti.name}</a></div>
+  return `<section class="hero"><div><div class="who">${p.ship} ${esc(DB.cur)}　Lv.${lv} <a class="ttl" href="#/me" title="稱號：精熟 ${mastCount()} 個章節">🏅 ${ti.name}</a>${p.rpg.sp ? ` <a class="spb" href="#/me/mod" title="到機庫用技能點升級太空船">🔧 技能點 ×${p.rpg.sp}</a>` : ''}</div>
     <div class="xpbar"><i style="width:${Math.round((p.xp - a) / (b - a) * 100)}%"></i></div></div>
     <div class="stat"><span>星塵 <b>${p.coins} ✨</b></span><span>連續 <b>${p.streak}</b> 天${p.shields ? ` <span title="護盾：漏一天時自動保住連續天數">🛡️×${p.shields}</span>` : ''}</span>
     <span>點亮星球 <b>${lit}</b></span><span>精熟 <b>${mastCount()}</b></span><span>能量核心 <b>${Object.keys(p.core).reduce((n, id) => n + (UNITS[id] ? stars(id) : 0), 0)}</b></span></div></section>`;
@@ -1373,7 +1373,7 @@ function mineHTML() {                            // 「我的」頁：選錯次�
   return mis.length ? `<div class="panel"><ul class="wl">${mis.map(({q, t}) => `<li><div>${esc(q.q)}</div><div class="miss">🤔 你選了「<b>${esc(t.opt)}</b>」${t.n > 1 ? `（${t.n} 次）` : ''}<br><span class="sm">為什麼不對：${esc(t.why)}</span></div><div class="a">✔ 正確答案：${esc(q.right)}</div><a class="sm" href="#/u/${q.uid}">🪐 ${esc(subj(q.sid).name)}・${esc(UNITS[q.uid].t)}</a></li>`).join('')}</ul></div>`
     : '<div class="panel mute">還沒有紀錄。答錯的時候，這裡會整理出你最常掉進去的陷阱，考前看一遍就知道要注意什麼。</div>';
 }
-let meTab = 'ship';
+let meTab = 'ship', FLASH = '';                    // FLASH：剛升級的那張卡片（閃一下）
 
 /* 機庫：太空船／護盾／稱號與徽章 */
 function badgesOf(p) {
@@ -1386,8 +1386,9 @@ function badgesOf(p) {
   return B;
 }
 function hangarHTML(p) {
-  const tabs = [['ship', '🚀 太空船'], ['shield', '🛡️ 護盾'], ['title', '🏅 稱號與徽章']];
+  const tabs = [['ship', '🚀 太空船'], ['mod', '⚙️ 升級' + (p.rpg.sp ? `<b class="tdot">${p.rpg.sp}</b>` : '')], ['shield', '🛡️ 護盾'], ['title', '🏅 稱號與徽章']];
   const head = `<div class="chips mtabs" role="tablist">${tabs.map(([k, n]) => `<button class="chip ${meTab === k ? 'on' : ''}" role="tab" aria-selected="${meTab === k}" data-tab="${k}">${n}</button>`).join('')}</div>`;
+  if (meTab === 'mod') return head + rpgHTML(p);
   if (meTab === 'shield') {
     const full = p.shields >= HABIT.MAX_SHIELDS;
     return head + `<div class="panel"><div class="shieldrow"><span class="shn">🛡️ × ${p.shields}</span><button class="btn" id="buysh" ${full || p.coins < HABIT.SHIELD_COST ? 'disabled' : ''}>${full ? '護盾已經滿了' : `用 ${HABIT.SHIELD_COST} ✨ 買 1 個`}</button></div>
@@ -1400,11 +1401,17 @@ function hangarHTML(p) {
       <div class="panel"><h3>徽章（${B.filter(b => b[2]).length} / ${B.length}）</h3><div class="bdgs">${B.map(([e, n, on]) => `<span class="bdg ${on ? 'on' : ''}" title="${esc(n)}"><i>${on ? e : '🔒'}</i><small>${esc(n)}</small></span>`).join('')}</div></div>
       <div class="panel"><h3>圖鑑卡收藏（${got.length} / ${Object.keys(UNITS).length}）</h3>${got.length ? `<div class="gcards">${got.map(cardHTML).join('')}</div>` : '<p class="mute">還沒有卡片。把一個章節練到「精熟」，就能解鎖那一章的圖鑑卡，上面有一句重點和稀有度。</p>'}</div>`;
   }
-  return head + `<div class="panel hangar">${SHIPS.map(([e, cost]) => { const own = p.ships.includes(e);
-    return `<button class="shipb ${p.ship === e ? 'on' : ''}" data-ship="${e}" data-cost="${cost}"><span>${e}</span><small>${p.ship === e ? '使用中' : own ? '點擊使用' : cost + ' ✨'}</small></button>`; }).join('')}</div>`;
+  return head + `<div class="panel hangar">${SHIPS.map(([e, cost]) => { const own = p.ships.includes(e), s = RPG.shipOf(e);   // 每艘船的屬性與專屬被動在 js/rpg.js 的 SHIP_STATS
+    return `<button class="shipb ${p.ship === e ? 'on' : ''}" data-ship="${e}" data-cost="${cost}"><span>${e}</span><b class="shnm">${esc(s.name)}</b><small class="sst">火力 ${s.atk}・愛心 +${s.hp}・連擊 ×${s.combo}</small><small class="spas">${esc(s.pdesc)}</small><small class="sbuy">${p.ship === e ? '✅ 使用中' : own ? '點擊使用' : cost + ' ✨'}</small></button>`; }).join('')}</div>
+    <p class="mute sm">每艘太空船的火力、愛心、連擊倍率和專屬被動都不一樣，換船會直接改變 Boss 戰的能力。想再變強，到「⚙️ 升級」用技能點強化模組。</p>`;
 }
 function bindHangar(p) {
-  $$('[data-tab]').forEach(b => { b.onclick = () => { meTab = b.dataset.tab; sfx.tap(); viewMe(); }; });
+  $$('[data-tab]').forEach(b => { b.onclick = () => { meTab = b.dataset.tab; sfx.tap(); history.replaceState(null, '', '#/me/' + meTab); viewMe(); }; });
+  $$('[data-up]').forEach(b => { b.onclick = () => {          // 機庫升級：技能點＋星塵＋星核（規則在 js/rpg.js）
+    const [kind, key] = b.dataset.up.split(':'), r = RPG.upgrade(p, kind, key); if (!r.ok) return toast(r.why);
+    save(); sfx.win(); FLASH = b.dataset.up;
+    toast(`⬆ ${kind === 'mod' ? RPG.MODS[key].name : subjName(key) + '「' + RPG.PASSIVES[key].name + '」'} 升到 Lv.${kind === 'mod' ? p.rpg.mods[key] : p.rpg.passives[key]}！`);
+    viewMe(); FLASH = ''; const el = $('.modc.flash'); if (el && el.scrollIntoView) el.scrollIntoView({block: 'center'}); }; });
   const h = $('.hangar'); if (h) h.onclick = e => { const b = e.target.closest('.shipb'); if (!b) return; const s = b.dataset.ship, cost = +b.dataset.cost;
     if (!p.ships.includes(s)) { if (p.coins < cost) return toast('星塵不夠，再多點亮幾顆星球吧！'); p.coins -= cost; p.ships.push(s); sfx.win(); }
     p.ship = s; save(); viewMe(); };
@@ -1412,6 +1419,47 @@ function bindHangar(p) {
     if (p.shields >= HABIT.MAX_SHIELDS) return toast(`護盾最多帶 ${HABIT.MAX_SHIELDS} 個`);
     if (p.coins < HABIT.SHIELD_COST) return toast('星塵不夠，再多完成幾個每日任務吧！');
     p.coins -= HABIT.SHIELD_COST; p.shields++; sfx.win(); save(); viewMe(); };
+}
+
+/* 機庫「⚙️ 升級」：四大模組、各科被動、等級解鎖。每張卡片都寫出「升級前 → 升級後」 */
+const BA = (a, b) => `<span class="old">${a}</span> → <b class="new">${b}</b>`;
+const pips = (L, max) => `<div class="pips" role="img" aria-label="第 ${L} 級，最高 ${max} 級">${'<i class="on"></i>'.repeat(L)}${'<i></i>'.repeat(Math.max(0, max - L))}</div>`;
+function costHTML(p, c, label) {                 // 升級花費；不夠的那一項標紅
+  const r = p.rpg, have = c.sid ? r.mats[c.sid] || 0 : RPG.totalMats(r.mats), it = (ok, t) => `<span class="${ok ? '' : 'lack'}">${t}</span>`;
+  return `<div class="mcost">需要：${it(r.sp >= c.sp, `技能點 ${c.sp}`)}・${it(p.coins >= c.coins, `星塵 ${c.coins} ✨`)}${c.mats ? '・' + it(have >= c.mats, `${label}星核 ×${c.mats}（有 ${have}）`) : ''}</div>`;
+}
+function modBA(k, a, b) {                        // 模組升級前 → 升級後（b 省略＝已經最高級，只寫現在的數值）
+  const v = (x, y) => b ? BA(x, y) : `<b class="new">${x}</b>`;
+  if (k === 'atk') return `火力 ${v(a.atk, b && b.atk)}<small>每次命中 −${a.atk}${b ? ' → −' + b.atk : ''}・打倒一般 Boss（800 HP）最少命中 ${RPG.hitsToWin(a)}${b ? ' → ' + RPG.hitsToWin(b) : ''} 次（不算連擊）</small>`;
+  if (k === 'hp') return `愛心上限 ${v(3 + a.hearts, b && 3 + b.hearts)}<small>一般 Boss 戰（原本 3 顆）；星系守護者是 ${4 + a.hearts}${b ? ' → ' + (4 + b.hearts) : ''} 顆</small>`;
+  if (k === 'crit') return `連擊爆擊 ${v('×' + a.combo, b && '×' + b.combo)}<small>連續答對 ${a.critAt} 題以上就爆擊：一次 −${Math.round(a.atk * a.combo)}${b ? ' → −' + Math.round(b.atk * b.combo) : ''}</small>`;
+  return `每答對一題充能 ${v(a.charge + '%', b && b.charge + '%')}<small>答對 ${Math.ceil(100 / a.charge)}${b ? ' → ' + Math.ceil(100 / b.charge) : ''} 題就能發射大招</small>`;
+}
+function modCard(p, k) {
+  const r = p.rpg, d = RPG.MODS[k], L = r.mods[k] || 0, ck = RPG.check(p, 'mod', k), pv = RPG.preview(r, p.ship, 'mod', k);
+  const body = ck.locked ? `<p class="mute sm">🔒 艦長 Lv.${RPG.unlockLv(d.need)} 解鎖大招之後才能升級。</p>`
+    : ck.max ? `<div class="mba">${modBA(k, pv.a)}</div><span class="mx">已經升到最高級 ✨</span>` : `<div class="mba">${modBA(k, pv.a, pv.b)}</div>${costHTML(p, ck.cost, '任何一科的')}`;
+  return `<div class="modc${FLASH === 'mod:' + k ? ' flash' : ''}" data-card="mod:${k}"><div class="mh"><span class="mic">${d.ic}</span><b>${d.name}</b><small>Lv.${L} / ${d.max}</small></div>${pips(L, d.max)}<p class="mute sm">${d.desc}</p>${body}
+    ${ck.locked || ck.max ? '' : `<button class="btn sm" data-up="mod:${k}" ${ck.ok ? '' : 'disabled'}>${ck.ok ? '⬆ 升級' : esc(ck.why)}</button>`}</div>`;
+}
+function pasCard(p, sid) {
+  const r = p.rpg, d = RPG.PASSIVES[sid], L = r.passives[sid] || 0, ck = RPG.check(p, 'pas', sid);
+  const line = d.t.replace('{v}', ck.max ? `<b class="new">${d.v(L)}</b>` : BA(d.v(L), d.v(L + 1)));
+  return `<div class="modc pasc${L ? ' on' : ''}${FLASH === 'pas:' + sid ? ' flash' : ''}" data-card="pas:${sid}"><div class="mh"><span class="mic">${subjIcon(sid)}</span><b>${esc(subjName(sid))}「${d.name}」</b><small>Lv.${L} / ${RPG.PAS_MAX}</small></div>${pips(L, RPG.PAS_MAX)}
+    <div class="mba">${line}</div>${ck.locked ? '' : ck.max ? '<span class="mx">已經升到最高級 ✨</span>' : costHTML(p, ck.cost, subjName(sid))}
+    ${ck.locked || ck.max ? '' : `<button class="btn sm" data-up="pas:${sid}" ${ck.ok ? '' : 'disabled'}>${ck.ok ? (L ? '⬆ 升級' : '📚 學習') : esc(ck.why)}</button>`}</div>`;
+}
+function rpgHTML(p) {
+  const r = p.rpg, S = RPG.stats(r, p.ship), pasOn = RPG.has(r.lv, 'pas');
+  const mats = RPG.SUBJECTS.filter(s => r.mats[s] > 0).map(s => `<span class="matc">${subjIcon(s)} ${esc(subjName(s))} ×${r.mats[s]}</span>`).join('');
+  return `<div class="panel rpgtop"><div class="rpgh"><b>🎖️ 艦長 Lv.${r.lv}</b><span>技能點 <b class="spn">${r.sp}</b></span><span>星塵 <b>${p.coins} ✨</b></span></div>
+    <div class="mats">🔮 星核：${mats || '<span class="mute sm">還沒有。精熟一個章節、或打倒星球的 Boss，就會掉落那一科的星核。</span>'}</div>
+    <div class="power">目前戰力（${p.ship} ${esc(S.ship.name)}）：火力 <b>${S.atk}</b>・愛心 <b>+${S.hearts}</b>・連擊爆擊 <b>×${S.combo}</b>${S.critPct ? `・幸運爆擊 <b>${S.critPct}%</b>` : ''}${S.ult ? `・大招每題充能 <b>${S.charge}%</b>` : ''}</div>
+    <p class="mute sm">每升 1 級得到 1 點技能點。升級要用「技能點＋星塵＋星核」：精熟一個章節得到那一科的星核 3 顆；第一次打倒星球的 Boss 得到 2 顆，之後再打倒時全部答對，還有 1 顆。模組可以用任何一科的星核，各科被動技能要用那一科的。</p></div>
+    <h3>⚙️ 四大模組</h3><div class="mods">${RPG.MOD_KEYS.map(k => modCard(p, k)).join('')}</div>
+    <h3>📚 各科被動技能${pasOn ? '' : `（艦長 Lv.${RPG.unlockLv('pas')} 解鎖）`}</h3><p class="mute sm">答到那一科的題目時才會發動：哪一科學得多、星核多，那一科的被動就練得強。</p>
+    <div class="mods">${RPG.SUBJECTS.filter(s => subj(s)).map(s => pasCard(p, s)).join('')}</div>
+    <h3>🔓 等級解鎖</h3><ul class="unl">${RPG.UNLOCKS.map(u => `<li class="${r.lv >= u.lv ? 'on' : ''}"><span>${r.lv >= u.lv ? '✅' : '🔒'} Lv.${u.lv}</span><b>${esc(u.name)}</b><small>${esc(u.desc)}</small></li>`).join('')}</ul>`;
 }
 
 /* 獎勵兌換：家長自訂真實獎勵和所需星塵；兌換、新增、刪除都要家長輸入密碼（只是擋住小朋友自己亂按，不是真正的加密） */
@@ -1463,7 +1511,8 @@ function bindRewards(p) {
   };
 }
 const SHIPS = [['🚀', 0], ['🛸', 60], ['🛰️', 120], ['✈️', 200], ['🚁', 300], ['🦄', 450], ['🐉', 700], ['🧙', 1000]];
-function viewMe() {
+function viewMe(tab) {
+  if (['ship', 'mod', 'shield', 'title'].includes(tab)) meTab = tab;   // #/me/mod：直接打開機庫的「升級」
   const p = P();
   const rows = SUBJECTS.map(s => {
     const got = s.units.reduce((n, u) => n + stars(u.id), 0), lit = s.units.filter(u => stars(u.id) === 3).length;
