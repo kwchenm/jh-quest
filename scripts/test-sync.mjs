@@ -38,7 +38,7 @@ const B = {xp: 150, coins: 20, done: 18, right: 17, streak: 5, lastDay: '2026-12
 const snapA = JSON.stringify(A), snapB = JSON.stringify(B);
 const M = S.mergeProfile(A, B);
 eq([JSON.stringify(A) === snapA, JSON.stringify(B) === snapB], [true, true], '合併不改動原物件');
-eq([M.xp, M.coins, M.done, M.right, M.streak, M.shields], [150, 50, 20, 17, 5, 2], '數字取較大值');
+eq([M.xp, M.done, M.right, M.streak, M.shields], [150, 20, 17, 5, 2], '數字取較大值（星塵另外算，見下方）');
 eq(M.lastDay, '2026-12-12', '日期取較晚的');
 eq(M.ships.sort(), ['🦄', '🚀', '🛸'].sort(), '太空船取聯集');
 eq(M.ship, '🛸', '目前使用中的太空船保留這台裝置的');
@@ -78,6 +78,24 @@ const before = {lv: 3, sp: 2, mats: {}, mods: {atk: 0, hp: 0, crit: 0, charge: 0
 const spent = {lv: 3, sp: 0, mats: {}, mods: {atk: 2, hp: 0, crit: 0, charge: 0}, passives: {}};
 eq(S.mergeProfile({rpg: spent}, {rpg: before}).rpg.sp, 0, '花掉技能點後再匯入舊備份：技能點不會變回來');
 eq(S.mergeProfile({rpg: {lv: 4, sp: 3}}, {rpg: {lv: 2, sp: 1}}).rpg.sp, 3, '缺模組欄位的存檔也能合併');
+
+// 星塵：賺過的取較大的那份，再減掉合併後已經花掉的（兌換、升級、太空船），先花掉再匯入舊備份不會變回來
+{
+  const R = sb.RPG, base = {xp: 900, coins: 500, ships: ['🚀'], rewards: {list: [], log: [], pin: ''}};
+  const bak = {...base, rpg: {lv: 5, sp: 4, mats: {math: 5}, mods: {atk: 0, hp: 0, crit: 0, charge: 0}, passives: {}}};
+  const up = JSON.parse(JSON.stringify(bak)); R.upgrade(up, 'mod', 'atk'); R.upgrade(up, 'mod', 'hp');      // 升級花掉 20＋40
+  const m1 = S.mergeProfile(up, bak), m2 = S.mergeProfile(bak, up);
+  eq([up.coins, m1.coins, m2.coins, m1.rpg.mods.atk, m1.rpg.sp], [440, 440, 440, 1, 2], '升級之後匯入舊備份：星塵不會變回 500，模組和技能點也對');
+  const red = {...base, coins: 200, rewards: {list: [], log: [{d: '2026-12-15', name: '週末電影', cost: 300}], pin: ''}};
+  eq([S.mergeProfile(red, base).coins, S.mergeProfile(base, red).coins], [200, 200], '兌換真實獎勵之後匯入舊備份：星塵不會變回來');
+  const ship = {...base, coins: 50, ships: ['🚀', '🦄']};
+  eq(S.mergeProfile(ship, base).coins, 50, '買太空船之後匯入舊備份：星塵不會變回來');
+  eq([S.mergeProfile({...base, coins: 800}, base).coins, S.mergeProfile(base, {...base, coins: 800}).coins], [800, 800], '多賺的星塵保留（取賺得較多的那份）');
+  const a2 = {...base, coins: 200, rewards: {list: [], log: [{d: '2026-12-15', name: '週末電影', cost: 300}], pin: ''}};
+  const b2 = {...base, coins: 400, rewards: {list: [], log: [{d: '2026-12-16', name: '冰淇淋', cost: 100}], pin: ''}};
+  eq(S.mergeProfile(a2, b2).coins, 100, '兩台裝置各自兌換：兩邊花掉的都要扣（500 − 300 − 100）');
+  eq(S.mergeProfile({coins: 30}, {coins: 70}).coins, 70, '沒有任何花費紀錄的舊存檔：和以前一樣取較大值');
+}
 
 if (fails) { console.error(`\n${fails} / ${n} 項失敗`); process.exit(1); }
 console.log(`OK：每週統計與備份合併 ${n} 項測試全部通過。`);

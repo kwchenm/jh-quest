@@ -181,6 +181,15 @@ eq(inv.rpg.sp, R.spLeft(inv.rpg), '補發與升級之後，技能點仍然 ＝ �
   for (let K = 4; K <= 15; K++) go(K, {...R.battleInit(S), hearts: 3, max: 3, dealt: 0, right: 0, total: 0});
   eq([blocked, wins > 1000], [0, true], `沒有升級時（${wins} 種會贏的打法），「答對不少於答錯」一場都沒有擋住`);
 }
+// 備份合併用：已經花掉的星塵
+eq(Object.entries(R.SHIP_STATS).map(([e, s]) => [e, s.cost]), [['🚀', 0], ['🛸', 60], ['🛰️', 120], ['✈️', 200], ['🚁', 300], ['🦄', 450], ['🐉', 700], ['🧙', 1000]], '太空船價格和原本一樣');
+eq([R.coinsSpent({mods: {atk: 2, hp: 1}, passives: {math: 1}}), R.coinsSpent(undefined), R.coinsSpent({mods: {atk: 99}, passives: {nope: 2}})], [130, 0, 300], '升級花掉的星塵（超過最高級、不認得的科目不多算）');
+eq(R.shipsCost(['🚀', '🦄', '不明']), 450, '太空船花掉的星塵（不認得的不算）');
+{
+  const st = {xp: 4050, coins: 2000}; R.migrate(st, sidOf); st.rpg.mats = {math: 20, english: 9};
+  [['mod', 'atk'], ['mod', 'atk'], ['mod', 'hp'], ['mod', 'charge'], ['pas', 'math'], ['pas', 'math'], ['pas', 'english']].forEach(([k, key]) => R.upgrade(st, k, key));
+  eq(2000 - st.coins, R.coinsSpent(st.rpg), '升級實際扣掉的星塵 ＝ coinsSpent 算出來的');
+}
 // 星核掉落
 eq([R.bossDrop(true, false), R.bossDrop(true, true), R.bossDrop(false, true), R.bossDrop(false, false)], [2, 3, 1, 0], 'Boss 掉落：第一次 2 顆、全對 +1、重打沒全對不掉');
 const dr = R.blank();

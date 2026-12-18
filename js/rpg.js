@@ -2,7 +2,7 @@
    - 艦長等級：由經驗值算出（level）；每升 1 級得到 1 點技能點，指定等級解鎖技能槽或大招（UNLOCKS）
    - 四大模組（MODS）：主砲火力、能量護盾、連擊增幅、充能核心
    - 各科被動技能（PASSIVES）：答到那一科的題目時才會發動
-   - 太空船屬性（SHIP_STATS）：基礎火力、愛心上限、連擊倍率與專屬被動（app.js 的 SHIPS 照舊只存 emoji 和價格）
+   - 太空船屬性（SHIP_STATS）：價格、基礎火力、愛心上限、連擊倍率與專屬被動（app.js 的 SHIPS 由這裡產生，存檔照舊只存 emoji）
    - 星核素材（mats）：精熟章節、打倒 Boss 會掉落那一科的星核
    - 戰鬥結算（battleInit／hit／miss）：答對、答錯時的傷害與技能效果，app.js 的戰鬥引擎照這裡算
    存檔 p.rpg = {lv, sp, mats: {科目: 顆數}, mods: {atk, hp, crit, charge}, passives: {科目: 等級}}
@@ -56,16 +56,17 @@ const pasCost = (sid, to) => ({sp: 1, coins: 30 * to, mats: to + 1, sid});
 
 /* 太空船屬性（emoji 對應，舊存檔的 p.ship、p.ships 不用改）。atk：火力；hp：多幾顆愛心；combo：連擊爆擊倍率；pas：專屬被動 */
 const SHIP_STATS = {
-  '🚀': {name: '星航號', atk: 100, hp: 0, combo: 1.5, pas: '', pdesc: '均衡型：沒有特殊能力'},
-  '🛸': {name: '飛碟', atk: 100, hp: 0, combo: 1.5, pas: 'shield', pdesc: '護盾產生器：🛡️ 護盾技能每場 +1 次'},
-  '🛰️': {name: '衛星', atk: 105, hp: 0, combo: 1.5, pas: 'precharge', pdesc: '衛星導航：戰鬥開始時大招充能 30%（Lv.4 解鎖大招後生效）'},
-  '✈️': {name: '噴射機', atk: 110, hp: 0, combo: 1.5, pas: 'first', pdesc: '先制攻擊：每場第一次答對，傷害 ×2'},
-  '🚁': {name: '救援直升機', atk: 100, hp: 1, combo: 1.5, pas: 'heal', pdesc: '救援艙：❤️ 緊急修復每場 +1 次（Lv.2 解鎖修復後生效）'},
-  '🦄': {name: '獨角獸', atk: 110, hp: 0, combo: 1.7, pas: 'combo2', pdesc: '彩虹連擊：連續答對 2 題就爆擊（原本要 3 題）'},
-  '🐉': {name: '神龍', atk: 120, hp: 0, combo: 1.6, pas: 'crit', pdesc: '龍之怒：每次答對有 20% 機率直接爆擊'},
-  '🧙': {name: '大法師', atk: 115, hp: 1, combo: 1.6, pas: 'arcane', pdesc: '奧術充能：每答對一題，大招多充能 10%'},
+  '🚀': {cost: 0, name: '星航號', atk: 100, hp: 0, combo: 1.5, pas: '', pdesc: '均衡型：沒有特殊能力'},
+  '🛸': {cost: 60, name: '飛碟', atk: 100, hp: 0, combo: 1.5, pas: 'shield', pdesc: '護盾產生器：🛡️ 護盾技能每場 +1 次'},
+  '🛰️': {cost: 120, name: '衛星', atk: 105, hp: 0, combo: 1.5, pas: 'precharge', pdesc: '衛星導航：戰鬥開始時大招充能 30%（Lv.4 解鎖大招後生效）'},
+  '✈️': {cost: 200, name: '噴射機', atk: 110, hp: 0, combo: 1.5, pas: 'first', pdesc: '先制攻擊：每場第一次答對，傷害 ×2'},
+  '🚁': {cost: 300, name: '救援直升機', atk: 100, hp: 1, combo: 1.5, pas: 'heal', pdesc: '救援艙：❤️ 緊急修復每場 +1 次（Lv.2 解鎖修復後生效）'},
+  '🦄': {cost: 450, name: '獨角獸', atk: 110, hp: 0, combo: 1.7, pas: 'combo2', pdesc: '彩虹連擊：連續答對 2 題就爆擊（原本要 3 題）'},
+  '🐉': {cost: 700, name: '神龍', atk: 120, hp: 0, combo: 1.6, pas: 'crit', pdesc: '龍之怒：每次答對有 20% 機率直接爆擊'},
+  '🧙': {cost: 1000, name: '大法師', atk: 115, hp: 1, combo: 1.6, pas: 'arcane', pdesc: '奧術充能：每答對一題，大招多充能 10%'},
 };
 const shipOf = e => SHIP_STATS[e] || SHIP_STATS['🚀'];
+const shipsCost = ships => (ships || []).reduce((s, e) => s + ((SHIP_STATS[e] || {}).cost || 0), 0);   // 擁有的太空船總共花了多少星塵（備份合併用）
 
 /* 星核掉落：精熟一章 3 顆；第一次打倒星球的 Boss 2 顆；全部答對再 +1；星系守護者 1 顆；錯題復仇戰 1 顆 */
 const DROP = {mast: 3, first: 2, perfect: 1, guard: 1, redo: 1};
@@ -213,10 +214,17 @@ function miss(S, b, sid, roll = Math.random()) {
 /* 打倒迷霧獸的條件：傷害夠了，而且答對的題數不少於答錯的。升級讓答錯不扣血之後，亂點也不能贏，答錯的題目要真的答對才行。
    沒有任何升級時這條不會擋住勝利：K ≥ 4 的戰鬥最多答錯 3 題（2 顆愛心＋1 次護盾），卻至少要答對 3 題（test-rpg.mjs 逐一檢查）。 */
 const beat = (b, K) => b.dealt >= K - 1e-9 && b.right * 2 >= b.total;
+/* 模組、被動升級總共花了多少星塵（備份合併用：先升級、再匯入舊備份，星塵不會變回來） */
+function coinsSpent(r) {
+  if (!r) return 0; let s = 0;
+  MOD_KEYS.forEach(k => { for (let L = 1; L <= Math.min(+(r.mods || {})[k] || 0, MODS[k].max); L++) s += modCost(k, L).coins; });
+  Object.keys(r.passives || {}).forEach(sid => { if (PASSIVES[sid]) for (let L = 1; L <= Math.min(+r.passives[sid] || 0, PAS_MAX); L++) s += pasCost(sid, L).coins; });
+  return s;
+}
 function useHeal(b) { if (!(b.heal > 0) || b.hearts >= b.max) return false; b.heal--; b.hearts++; return true; }     // ❤️ 緊急修復
 function fire(b) { if (b.armed || b.charge < 100) return false; b.armed = true; b.charge = 0; return true; }      // 💥 發射大招：下一題答對時生效
 
-G.RPG = {level, levelFloor, SUBJECTS, MOD_KEYS, UNLOCKS, unlockLv, has, MODS, modCost, PAS_MAX, PASSIVES, pasCost, SHIP_STATS, shipOf,
+G.RPG = {level, levelFloor, SUBJECTS, MOD_KEYS, UNLOCKS, unlockLv, has, MODS, modCost, PAS_MAX, PASSIVES, pasCost, SHIP_STATS, shipOf, shipsCost, coinsSpent,
   DROP, bossDrop, drop, blank, norm, migrate, levelUp, spSpent, spLeft, totalMats, stats, hitsToWin, cost, check, takeMats, upgrade, preview,
   battleInit, hit, miss, beat, useHeal, fire};
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -28,7 +28,7 @@ const uni = (a, b) => [...new Set([...(a || []), ...(b || [])])];
 function mergeProfile(a, b) {
   a = JSON.parse(JSON.stringify(a || {})); b = JSON.parse(JSON.stringify(b || {}));
   const o = {...a};
-  o.xp = mx(a.xp, b.xp); o.coins = mx(a.coins, b.coins); o.done = mx(a.done, b.done); o.right = mx(a.right, b.right);
+  o.xp = mx(a.xp, b.xp); o.done = mx(a.done, b.done); o.right = mx(a.right, b.right);
   o.streak = mx(a.streak, b.streak); o.maxStreak = mx(a.maxStreak, b.maxStreak); o.shields = mx(a.shields, b.shields);
   o.lastDay = later(a.lastDay, b.lastDay);
   o.ships = uni(a.ships || ['🚀'], b.ships || []);
@@ -68,6 +68,11 @@ function mergeProfile(a, b) {
     r.sp = RPG.spLeft(r);                        // 技能點＝等級給的點數 − 已經花掉的：不會因為匯入舊備份而多出來，也不會少
     o.rpg = r;
   }
+  // 星塵：不能直接取較大值，否則「先兌換獎勵、升級或買太空船，再匯入舊備份」就能把花掉的星塵變回來。
+  // 改成：每一份「賺過的星塵」＝ 現有＋已經花掉的（兌換紀錄、模組與被動升級、太空船），取較大的那份，再減掉合併後已經花掉的。
+  // 備份還原時剛好正確；兩台裝置各自賺的星塵只算較多的那一邊（和以前取較大值一樣保守）。買護盾沒有紀錄，所以不算在內。
+  const spent = p => ((p.rewards || {}).log || []).reduce((s, l) => s + (+l.cost || 0), 0) + RPG.coinsSpent(p.rpg) + RPG.shipsCost(p.ships);
+  o.coins = Math.max(0, Math.max((+a.coins || 0) + spent(a), (+b.coins || 0) + spent(b)) - spent(o));
   return o;
 }
 

@@ -1510,7 +1510,7 @@ function bindRewards(p) {
     if (b.id === 'rpin') return R.pin ? askPin('變更密碼：先輸入目前的密碼。', () => askPin('請輸入新的家長密碼。', () => { toast('密碼已更新'); }, 'set')) : askPin('第一次使用：請設定家長密碼。', () => { viewMe(); }, 'set');
   };
 }
-const SHIPS = [['🚀', 0], ['🛸', 60], ['🛰️', 120], ['✈️', 200], ['🚁', 300], ['🦄', 450], ['🐉', 700], ['🧙', 1000]];
+const SHIPS = Object.entries(RPG.SHIP_STATS).map(([e, s]) => [e, s.cost]);   // [emoji, 價格]：價格和屬性都在 js/rpg.js 的 SHIP_STATS
 function viewMe(tab) {
   if (['ship', 'mod', 'shield', 'title'].includes(tab)) meTab = tab;   // #/me/mod：直接打開機庫的「升級」
   const p = P();
