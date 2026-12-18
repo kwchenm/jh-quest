@@ -1026,7 +1026,9 @@ function battle(box, cfg, done) {
     } else {
       st.hp = Math.max(0, 100 * (1 - st.dealt / K)); Q('#hp').style.width = st.hp + '%'; Q('#hpn').textContent = `HP ${Math.max(0, Math.round((K - st.dealt) * 100))} / ${K * 100}`;
       Q('#hearts').textContent = '❤️'.repeat(Math.max(0, st.hearts)) + '🖤'.repeat(Math.max(0, H - Math.max(0, st.hearts)));
-      Q('#sk1').textContent = '🔍 掃描 ×' + st.scan; Q('#sk1').disabled = !st.scan || locked;
+      const sk = Q('#sk1'), no = scanNo();          // 🔍 掃描：是非題、這題已經掃描過、選項已經最少時直接禁用，按鈕上寫出原因（不會「點了沒反應」）
+      sk.innerHTML = '🔍 掃描 ×' + st.scan + (no ? `<small class="skn">${no}</small>` : ''); sk.disabled = !st.scan || locked || !!no; sk.classList.toggle('why', !!no);
+      sk.title = cur && cur.tf ? '是非題只有「對／不對」兩個選項，不能用掃描刪掉選項（四選一的題目才能用）' : no ? no : '刪掉兩個錯誤選項';
       Q('#sk2').textContent = st.shieldOn ? '🛡️ 護盾啟動中' : '🛡️ 護盾 ×' + st.shield; Q('#sk2').disabled = !st.shield || st.shieldOn || aiming;
       const s3 = Q('#sk3'); if (s3) { s3.textContent = '❤️ 修復 ×' + st.heal; s3.disabled = !st.heal || st.hearts >= H || st.hearts <= 0 || aiming || st.fin; }
       const s4 = Q('#sk4');                        // ⚡ 艦船大招：答對會充能（充能核心模組加成），充滿 100% 才能發動
@@ -1040,6 +1042,8 @@ function battle(box, cfg, done) {
     }
     Q('#combo').textContent = st.combo > 1 ? '🔥 連擊 ×' + st.combo : '';
   };
+  const scanCut = () => cur && !cur.tf && !cur.scanned && cur.opts ? Math.min(2, cur.opts.filter(o => o !== cur.q.right).length - 1) : 0;   // 這題能刪掉幾個錯誤選項（至少留 1 個錯的）
+  const scanNo = () => !cur ? '' : cur.tf ? '僅限四選一' : cur.scanned ? '這題已掃描' : scanCut() <= 0 ? '選項已最少' : '';
   const fxe = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
   const fx = (id, cls) => fxe(Q('#' + id), cls);
   const pop = (t, cls = '') => { const d = document.createElement('span'); d.className = 'dmg ' + cls; d.textContent = t; d.style.setProperty('--dx', Math.round(Math.random() * 70 - 35) + 'px'); Q('#foe').appendChild(d); setTimeout(() => d.remove(), 1200); };
@@ -1161,9 +1165,10 @@ function battle(box, cfg, done) {
     const t = e.target.closest('button'); if (!t || over) return;
     if (t.id === 'cf') return answer();
     if (t.id === 'h30') return briefPop(cur.q.uid);
-    if (t.id === 'sk1') { if (locked || !st.scan) return; if (cur.tf) return toast('判斷題不能用掃描'); st.scan--; let n = 0;
-      shuffle($$('.opt', Q('#qa'))).forEach(b => { if (n < 2 && cur.opts[+b.dataset.i] !== cur.q.right) { n++; b.disabled = true; b.classList.add('gone');
-        if (cur.pick === b) { cur.pick = null; b.classList.remove('sel'); const cf = Q('#cf'); cf.disabled = true; cf.textContent = '先選一個答案'; } } });
+    if (t.id === 'sk1') { if (locked || !st.scan) return; const no = scanNo(); if (no) { toast('🔍 ' + no); return hud(); }
+      const n = scanCut(); st.scan--; cur.scanned = true;
+      shuffle($$('.opt', Q('#qa')).filter(b => !b.disabled && cur.opts[+b.dataset.i] !== cur.q.right)).slice(0, n).forEach(b => { b.disabled = true; b.classList.add('gone');
+        if (cur.pick === b) { cur.pick = null; b.classList.remove('sel'); const cf = Q('#cf'); cf.disabled = true; cf.textContent = '先選一個答案'; } });
       sfx.tap(); return hud(); }
     if (t.id === 'sk2') { if (!st.shield || st.shieldOn || aiming) return; st.shield--; st.shieldOn = true; sfx.tap(); return hud(); }
     if (t.id === 'sk3') { if (aiming || st.fin) return; if (RPG.useHeal(st)) { sfx.ok(); pop('❤️ +1', 'heal'); } return hud(); }

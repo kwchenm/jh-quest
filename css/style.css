@@ -279,6 +279,8 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 .me{font-size:1.8rem} .combo{color:var(--acc); font-weight:800}
 .skills{margin-left:auto; display:flex; gap:6px; flex-wrap:wrap}
 .skb{background:var(--card2); border:1px solid var(--line); border-radius:99px; padding:5px 12px; font-size:.85rem} .skb:disabled{opacity:.4}
+.skb .skn{display:block; font-size:.68rem; line-height:1.15; color:#fde68a; font-weight:600}   /* 掃描不能用的原因（僅限四選一…） */
+.skb.why:disabled{opacity:.85; border-style:dashed}
 .qbox{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:16px; font-size:1.1rem; font-weight:600; white-space:pre-wrap}
 .qtag{display:inline-block; font-size:.78rem; font-weight:500; color:var(--mute); border:1px solid var(--line); border-radius:99px; padding:1px 10px; margin-bottom:6px}
 .opts{display:grid; gap:10px; margin-top:12px}
