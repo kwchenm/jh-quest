@@ -341,11 +341,11 @@ window.__rpgOne = async () => {
     chk(r0.lv === 5 && r0.sp === 4, `遷移：經驗 900 應該是 Lv.5、技能點 4，實際 Lv.${r0.lv}、${r0.sp} 點`);
     chk(JSON.stringify(r0.mats) === JSON.stringify({math: 5, biology: 2}), '遷移：星核應該是數學 5（精熟 3＋Boss 2）、生物 2，實際 ' + JSON.stringify(r0.mats));
     chk(window.__lvlog.some(x => x.intro), '遷移：沒有排進「艦長系統上線」彈窗');
-    // 2) 升級：經驗到 1250 → Lv.6，技能點 +1，解鎖銀河砲
+    // 2) 升級：經驗到 1250 → Lv.6，技能點 +1，解鎖大招進化
     me().xp = 1250; location.hash = '#/me/ship'; await sleep(200);
     const up = window.__lvlog.find(x => x.to === 6);
     chk(me().rpg.lv === 6 && me().rpg.sp === 5, `升級：應該是 Lv.6、技能點 5，實際 Lv.${me().rpg.lv}、${me().rpg.sp} 點`);
-    chk(up && up.gained === 1 && up.unlocks.some(u => u.k === 'ult2'), '升級：彈窗資料沒有「+1 技能點、解鎖銀河砲」');
+    chk(up && up.gained === 1 && up.unlocks.some(u => u.k === 'ult2'), '升級：彈窗資料沒有「+1 技能點、解鎖大招進化」');
     chk(!!$('.shipb .sst'), '機庫的太空船卡片沒有顯示屬性');
     // 3) 機庫升級：主砲火力、數學被動、能量護盾
     location.hash = '#/me/mod'; await sleep(200);
@@ -389,6 +389,126 @@ window.__rpgOne = async () => {
   finally {
     delete DBm().profiles[name]; DBm().cur = was;
     localStorage.setItem('jhq-v1', JSON.stringify(DBm()));   // 和 app.js 的 save() 一樣寫回（app.js 包在函式裡，這裡叫不到 save）
+    window.__fast = false; location.hash = '#/';
+  }
+  return {ok: !errs.length, errs};
+};
+/* 動作化（提示詞 B）：關掉快速模式實際操作——Boss 戰的瞄準條、⚡ 艦船大招、狂暴階段、輸了的安慰獎、減少動態直接結算，
+   試煉的多回合（開場、連擊、再挑戰回合、最高紀錄）與節奏隕石（數字鍵選類別、Enter 確定、空白鍵或點一下擊碎、分錯撞毀、落地自動擊碎） */
+window.__actionOne = async () => {
+  const errs = [], DBm = () => window.__db(), me = () => DBm().profiles[DBm().cur], D = await load(), A = {}, was = DBm().cur, calm0 = !!DBm().settings.calm, name = '__動作測試';
+  const chk = (ok, msg) => { if (!ok) errs.push(msg); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return {ok: true, errs, note: '系統開啟了「減少動態效果」：動作化會改成直接結算，這項測試略過'};
+  D.list.forEach(id => {
+    D.units[id].q.flatMap(q => Array.isArray(q) ? [q] : q.qs).forEach(q => { A[norm(q[0])] = norm(q[1]); });
+    D.lessons[id].cards.filter(c => c.chk).forEach(c => { A[norm(c.chk[0])] = norm(c.chk[1]); });
+  });
+  const qtext = () => { const qb = $('.qbox'); return qb ? norm([...qb.childNodes].filter(n => !(n.classList && n.classList.contains('qtag'))).map(n => n.textContent).join('')) : ''; };
+  const pick = ok => {                              // Boss 戰：選答案（ok：要不要答對），按「確定作答」
+    const right = A[qtext()]; if (!right) throw new Stop('Boss 題目找不到答案：' + qtext().slice(0, 30));
+    const tfc = $('.tfc');
+    if (tfc) { const cand = norm(tfc.textContent.replace('👉', '')); $(`.opt[data-tf="${(cand === right) === ok ? 1 : 0}"]`).click(); }
+    else { const o = $$('#qa .opts .opt').find(x => (tx(x.querySelector('.ot')) === right) === ok); if (!o) throw new Stop('Boss 選項找不到'); o.click(); }
+    $('#cf').click();
+  };
+  const key = k => document.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true}));
+  const aimFire = where => {                        // 算好指針經過的時間點再按空白鍵（center 正中央、off 金色區外面）
+    const el = $('#aim'); if (!el || !el.__aim) throw new Stop('答對後沒有出現瞄準條');
+    const {c, w, T, ph, t0} = el.__aim, x = where === 'center' ? c : (c > 0.5 ? c - w - 0.1 : c + w + 0.1), now = performance.now() - t0, ts = [];
+    for (let m = -1; m < 4; m++) ts.push((x - ph + 2 * m) * T, (2 - x - ph + 2 * m) * T);
+    const t = ts.filter(v => v >= Math.max(now + 5, 260)).sort((a, b) => a - b)[0];
+    while (performance.now() - t0 < t) { /* 等指針走到 */ }
+    key(' ');
+  };
+  const lastPop = () => tx([...$$('.dmg')].pop());
+  const hpOf = s => Number((s.match(/HP (\d+)/) || [])[1]);
+  const nxReady = async () => { for (let i = 0; i < 60 && (!$('#sc #nx') || $('#sc #nx').disabled); i++) await sleep(50); return $('#sc #nx'); };
+  const toBoss = async uid => { location.hash = '#/'; await sleep(40); location.hash = `#/play/${uid}/b`; await sleep(200); for (let i = 0; i < 20 && !$('.qbox'); i++) { if ($('#bgo')) $('#bgo').click(); await sleep(80); } };
+  window.__fast = false;
+  try {
+    DBm().settings.calm = false;
+    DBm().profiles[name] = {xp: 900, coins: 0, streak: 0, lastDay: '', core: {}, wrong: {}, best: {}, at: {}, done: 0, right: 0, ship: '🚀', ships: ['🚀'], daily: {d: ''},
+      rpg: {lv: 5, sp: 4, mats: {}, mods: {atk: 0, hp: 0, crit: 0, charge: 5}, passives: {}}};
+    DBm().cur = name;
+    // 1) Boss 戰：瞄準條
+    await toBoss('ma7a1');
+    chk(tx($('#hpn')) === 'HP 800 / 800', 'Boss 血量應該顯示 HP 800 / 800：' + tx($('#hpn')));
+    pick(true); await sleep(40);
+    chk(!!$('#aim') && !$('#sc #nx'), '答對後應該先出現瞄準條，說明和「下一題」要等發射後才出現');
+    chk($$('#qa .opt .why').length >= 2, '瞄準時選項下面就要有每個選項的說明');
+    aimFire('center'); await sleep(800);
+    chk(/^完美爆擊 −(19\d|200)$/.test(lastPop()), '瞄準正中央應該打出完美爆擊 −190～−200：' + lastPop());
+    chk(!!$('#sc #nx') && !!$('#sc .exp.good'), '發射後應該出現說明和「下一題」');
+    $('#sc #nx').click(); await sleep(60);
+    pick(true); await sleep(40); aimFire('off'); await sleep(800);
+    chk(lastPop() === '−100', '沒有瞄準金色區應該是一般命中 −100：' + lastPop());
+    $('#sc #nx').click(); await sleep(60);
+    pick(true); await sleep(3300);
+    chk(lastPop() === '−100' && !!$('#sc #nx'), '瞄準條 2.6 秒沒按應該自動發射一般命中，不會卡住：' + lastPop());
+    // 2) ⚡ 艦船大招：雷射齊射、狂暴階段
+    const hpA = hpOf(tx($('#hpn')));
+    chk(!$('#sk4').disabled && /發動/.test(tx($('#sk4'))), '答對 3 題（每題充能 45%）大招應該充滿：' + tx($('#sk4')));
+    $('#sk4').click(); await sleep(60);
+    chk(lastPop() === '🔆 雷射齊射 −200' && hpOf(tx($('#hpn'))) === hpA - 200, '雷射齊射應該打掉 25%（−200）：' + lastPop() + ' ' + tx($('#hpn')));
+    chk($('#bt').classList.contains('rage') && !$('#rbn').hidden && /狂暴階段/.test(tx($('#rbn'))), 'HP 降到一半以下應該進入狂暴階段（變色＋橫幅）');
+    for (let i = 0; i < 16 && !$('.result'); i++) {
+      if ($('#sc #nx')) { $('#sc #nx').click(); await sleep(80); continue; }
+      if ($('.qbox') && !$('#aim')) { pick(true); await sleep(40); aimFire('center'); await sleep(800); continue; }
+      await sleep(200);
+    }
+    await sleep(1200);
+    chk(!!$('.result') && /狂暴/.test(tx($('.drop'))), '打倒狂暴的迷霧獸應該寫出「含打倒狂暴迷霧獸 +1」：' + tx($('.drop')));
+    // 3) 輸了不歸零：安慰獎、去機庫升級再復仇
+    await toBoss('ma7a1');
+    pick(true); await sleep(40); aimFire('off'); await sleep(800); $('#sc #nx').click(); await sleep(60);
+    for (let i = 0; i < 8 && !$('.result'); i++) { const nx = $('#sc #nx'); if (nx) { (await nxReady()).click(); await sleep(80); continue; } if ($('.qbox')) { pick(false); await sleep(60); } else await sleep(300); }
+    await sleep(600);
+    chk(/安慰獎：這場答對 1 題 → 經驗 \+3、星塵 \+2/.test(tx($('.result'))), '輸了應該有安慰獎（答對 1 題 → 經驗 +3、星塵 +2）：' + tx($('.cons')));
+    const rv = $('.result a[href="#/me/mod"]'); chk(!!rv, '輸了應該有「去機庫升級再復仇」按鈕');
+    if (rv) { rv.click(); await sleep(300); chk(!!$('.revg a[href="#/play/ma7a1/b"]'), '機庫應該顯示「回去復仇」'); }
+    // 4) 減少動態：不出現瞄準條，答對直接結算
+    DBm().settings.calm = true; await toBoss('ma7a1');
+    pick(true); await sleep(40);
+    chk(!$('#aim') && !!$('#sc #nx'), '減少動態時不出現瞄準條，答對直接結算');
+    DBm().settings.calm = false;
+    // 5) 試煉：多回合＋節奏隕石（數學：落下 5.2 秒）
+    location.hash = '#/'; await sleep(40); location.hash = '#/play/ma7b1/g'; await sleep(200);
+    chk(/第 1 \/ 3 回合/.test(tx($('#ghud'))) && !!$('#rgo'), '試煉應該從「第 1 / 3 回合」的開場開始');
+    $('#rgo').click(); await sleep(60);
+    const g = D.lessons.ma7b1.game, right = () => g.items.find(x => norm(x[0]) === tx($('#met span')))[1];
+    key(String(right() + 1)); await sleep(30); key('Enter'); await sleep(40);
+    chk($('#met').classList.contains('armed') && !$('#sc #nx'), '分對了隕石應該充能，擊碎之前不出現「下一顆」');
+    key(' '); await sleep(80);
+    chk(!!$('.lz') && /提早擊碎 \+\d+/.test($$('.gpop').map(tx).join('|')) && !!$('#sc #nx'), '空白鍵擊碎隕石應該有光束、提早擊碎加分，再出現「下一顆」');
+    $('#sc #nx').click(); await sleep(60);
+    $(`.bk[data-k="${right()}"]`).click(); $('#cf').click(); await sleep(40);
+    $('#met').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0})); await sleep(80);
+    chk($('#met').classList.contains('boom') && !!$('#sc #nx'), '點一下隕石應該擊碎它');
+    chk(/連擊 2/.test(tx($('#gcb'))), '連續答對 2 次，連擊應該是 2：' + tx($('#gcb')));
+    $('#sc #nx').click(); await sleep(60);
+    $(`.bk[data-k="${(right() + 1) % g.buckets.length}"]`).click(); $('#cf').click(); await sleep(40);
+    chk($('#met').classList.contains('crash') && /屬於/.test(tx($('#sc .exp.err'))), '分錯應該撞毀，並說明正確的類別');
+    chk(/連擊 0/.test(tx($('#gcb'))), '答錯連擊應該歸零：' + tx($('#gcb')));
+    (await nxReady()).click(); await sleep(80);
+    chk(!!$('#rgo') && /第 2 \/ 3 回合/.test(tx($('#ghud'))), '第一波結束應該進入第 2 回合的開場');
+    $('#rgo').click(); await sleep(60);
+    $(`.bk[data-k="${right()}"]`).click(); $('#cf').click(); await sleep(6600);
+    chk(!!$('#sc #nx') && /自動擊碎/.test(tx($('#sc .exp.good'))), '分對了沒點隕石，落地時應該自動擊碎（不卡住）');
+    let sawRe = false;
+    for (let s = 0; s < 160 && !$('.result'); s++) {
+      await sleep(50);
+      const nx = $('#sc #nx'); if (nx) { if (!nx.disabled) nx.click(); continue; }
+      if ($('#rgo')) { if (/再挑戰/.test(tx($('.ground')))) sawRe = true; $('#rgo').click(); continue; }
+      if ($('.gq')) { if ($('.gq .opt.sel')) { $('#cf').click(); continue; } const o = $$('.gq .opt').find(x => tx(x.querySelector('.ot')) === norm($('.gq').__right)); if (o) o.click(); continue; }
+      const m = $('#met'); if (m && m.classList.contains('armed')) { m.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0})); continue; }
+      if (m && !m.disabled) { $(`.bk[data-k="${right()}"]`).click(); $('#cf').click(); }
+    }
+    chk(sawRe, '有失誤時應該出現「🔁 再挑戰回合」');
+    chk(!!$('.result') && /\d+ 分/.test(tx($('.result'))) && (me().best.gma7b1 || 0) > 0, '試煉結算應該顯示分數，並存下最高紀錄');
+  } catch (e) { if (e instanceof Stop) errs.push(e.message); else throw e; }
+  finally {
+    delete DBm().profiles[name]; DBm().cur = was; DBm().settings.calm = calm0;
+    localStorage.setItem('jhq-v1', JSON.stringify(DBm()));   // 和 app.js 的 save() 一樣寫回
     window.__fast = false; location.hash = '#/';
   }
   return {ok: !errs.length, errs};
