@@ -2,7 +2,7 @@
    - 艦長等級：由經驗值算出（level）；每升 1 級得到 1 點技能點，指定等級解鎖技能槽或大招（UNLOCKS）
    - 四大模組（MODS）：主砲火力、能量護盾、爆擊增幅、充能核心
    - 各科被動技能（PASSIVES）：答到那一科的題目時才會發動
-   - 太空船屬性（SHIP_STATS）：價格、基礎火力、愛心上限、連擊倍率與專屬被動（app.js 的 SHIPS 由這裡產生，存檔照舊只存 emoji）
+   - 太空船屬性（SHIP_STATS）：價格、基礎火力、愛心上限、爆擊倍率、專屬被動與 ⚡ 大招種類（app.js 的 SHIPS 由這裡產生，存檔照舊只存 emoji）
    - 星核素材（mats）：精熟章節、打倒 Boss 會掉落那一科的星核
    - 戰鬥結算（battleInit／hit／miss）：答對、答錯時的傷害與技能效果，app.js 的戰鬥引擎照這裡算
    - 動作化（提示詞 B）：答對後的瞄準條（AIM、aimZone、needle、aimAt）、⚡ 艦船大招（ULTS、useUlt）、狂暴階段（RAGE）、輸了的安慰獎（consolation）
