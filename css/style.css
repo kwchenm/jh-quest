@@ -238,7 +238,7 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 @keyframes drift{from{transform:translate(-9px,7px)}to{transform:translate(9px,-9px)}}
 .bb.pop{animation:popout .3s forwards} @keyframes popout{to{transform:scale(1.6); opacity:0}}
 .sky{position:relative; height:250px; border-radius:14px; background:linear-gradient(#060a1c,#151d48); overflow:hidden; border:1px solid var(--line); margin-bottom:10px; display:grid; place-items:center}
-.met{position:absolute; left:50%; top:36%; transform:translate(-50%,-100%); text-align:center; max-width:88%; animation:fall2 linear forwards}
+.met{position:absolute; left:50%; top:36%; transform:translate(-50%,-100%); text-align:center; max-width:88%; animation:fall2 var(--fall,8s) linear forwards; background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer; touch-action:manipulation}
 @keyframes fall2{from{top:36%}to{top:100%}}
 .met i{font-size:2rem; font-style:normal; display:block; line-height:1}
 .met span{display:inline-block; background:#fb923c; color:#1a1a2e; font-weight:800; border-radius:12px; padding:6px 12px}
@@ -376,7 +376,7 @@ td,th{padding:6px 8px; border-bottom:1px solid var(--line); text-align:left}
   .dsides{grid-template-columns:1fr} .dside.a{transform:rotate(180deg)}
   .fe{font-size:3.6rem}
 }
-@media (prefers-reduced-motion:reduce){*:not(.met){animation-duration:.01s!important; transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important; transition:none!important}}
 
 /* ===== 第二批：UI/UX 改善 ===== */
 .cont{display:flex; align-items:center; gap:14px; background:linear-gradient(135deg,#2b2f6e,#1b2450); border:2px solid var(--c); border-radius:var(--r); padding:10px 14px; margin-bottom:10px; transition:transform .15s}
@@ -667,16 +667,16 @@ details.chf[open] summary{border-color:var(--acc)}
   .hangar{display:grid; grid-template-columns:repeat(4,1fr)}
 }
 /* 減少動態效果：系統設定，或在「我的」頁開啟 */
-body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
+body.calm *{animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
 
 /* ---------- RPG 成長系統 ---------- */
 /* 戰鬥：HP 數字、修復與大招按鈕、發動的效果、掉落 */
-.hpn{color:var(--mute); font-size:.78rem; font-variant-numeric:tabular-nums}
-.skb.ult{background:linear-gradient(90deg,#f59e0b66 var(--ch,0%),var(--card2) var(--ch,0%))}
+.hpn{display:inline-block; margin-top:3px; color:#fff; font-size:.98rem; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:.02em}
+.skb.ult{display:inline-flex; align-items:center; gap:6px}
 .skb.ult.ready{background:linear-gradient(135deg,#ffd166,#f97316); color:#2a1600; font-weight:800; opacity:1; animation:pulse 1.2s infinite}
 .rfx{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px}
 .rfx span{padding:3px 10px; border-radius:999px; background:#2a2410; border:1px solid #fbbf24aa; font-size:.85rem}
-.drop{color:var(--acc); font-weight:700}
+.drop{color:var(--acc); font-weight:700} .drop small{display:block; color:var(--mute); font-weight:500; font-size:.8rem}
 .spb{display:inline-block; margin-left:4px; padding:0 9px; border-radius:999px; background:linear-gradient(135deg,#ffd166,#f97316); color:#2a1600; font-size:.8rem; font-weight:800; animation:pulse 2s infinite}
 .tdot{display:inline-block; min-width:18px; margin-left:4px; padding:0 5px; border-radius:99px; background:var(--bad); color:#fff; font-size:.75rem; line-height:1.5}
 /* 艦長升級彈窗 */
@@ -718,7 +718,70 @@ body.calm *:not(.met){animation-duration:.01s!important; animation-iteration-cou
 /* 太空船卡片：屬性與專屬被動 */
 .hangar{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px}
 .shipb{width:auto; gap:2px; padding:10px 8px; text-align:center; align-content:start}
-.shipb .shnm{font-size:.95rem} .shipb .sst{color:var(--txt)} .shipb .spas{line-height:1.35}
+.shipb .shnm{font-size:.95rem} .shipb .sst{color:var(--txt)} .shipb .spas{line-height:1.35} .shipb .sult{color:#fbbf24}
 @media (prefers-reduced-motion:reduce){.lvburst,.lvic,.spb,.skb.ult.ready,.modc.flash{animation:none!important}}
 body.calm .lvburst,body.calm .lvic,body.calm .spb,body.calm .skb.ult.ready{animation:none!important}
 .confetti{z-index:110}                           /* 彩帶要蓋在升級彈窗上面 */
+
+/* ---------- 提示詞 B：動作化 Boss 戰（瞄準條、浮動傷害、⚡ 艦船大招、狂暴階段） ---------- */
+.hpn.tick{animation:hpt .4s} @keyframes hpt{0%{color:#fca5a5; transform:scale(1.2)}100%{color:#fff; transform:none}}
+.dmg{left:calc(50% + var(--dx,0px)); white-space:nowrap; text-shadow:0 2px 6px #000c; animation:rise2 1.15s forwards}
+.dmg.crit{color:#ffd166; font-size:1.75rem}
+.dmg.perfect{color:#fff3b0; font-size:2rem; text-shadow:0 0 12px #ffd166, 0 2px 6px #000c}
+.dmg.ult{color:#7dd3fc; font-size:1.75rem} .dmg.heal{color:#fb7185}
+.beam.crit{height:7px; background:linear-gradient(90deg,transparent,#ffd166,#fff); animation:beam .45s}
+.beam.laser{height:12px; background:linear-gradient(90deg,transparent,#38bdf8,#e0f2fe,#38bdf8); box-shadow:0 0 18px #38bdf8; animation:beam .7s}
+.beam.over{height:8px; background:linear-gradient(90deg,transparent,#fb7185,#fff); animation:beam .5s}
+.aim{position:relative; margin:6px 0 10px; padding:10px 12px; border:2px solid #ffd16666; border-radius:16px; background:#0b1230; cursor:crosshair; touch-action:manipulation; user-select:none; -webkit-user-select:none}
+.aimt{text-align:center; font-weight:700; line-height:1.5}
+.aimt small{display:block; color:var(--mute); font-size:.8rem; font-weight:500} .aimt em{display:block; color:#fbbf24; font-style:normal}
+.gzt{color:#ffd166; padding:0 3px}
+.aimb{display:block; width:100%; height:46px; margin:8px 0}
+.aimb .trk{fill:#1e2a5a; stroke:#3b4a8a; stroke-width:.4} .aimb .gz{fill:#f59e0b} .aimb .pz{fill:#fff3b0} .aimb .ndl{fill:#fff}
+.aimgo{width:100%; min-height:52px; font-size:1.1rem}
+.aim.rage{border-color:#f87171aa} .aim.rage .trk{fill:#3a1020}
+.aim.gold{border-color:#ffd166; box-shadow:0 0 18px #ffd16688} .aim.perfect{border-color:#fff3b0; box-shadow:0 0 28px #ffd166} .aim.miss{border-color:#64748b}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+.skb.ult .ub{display:inline-block; width:54px; height:8px; overflow:hidden; border:1px solid #f59e0b66; border-radius:9px; background:#0008}
+.skb.ult .ub i{display:block; height:100%; background:linear-gradient(90deg,#f59e0b,#ffd166); transition:width .35s}
+.skb.ult.ready .ub{border-color:#2a1600} .skb.ult.lock{font-size:.78rem} .skb.ult.armed{border-color:#fb7185; color:#fecdd3; opacity:1}
+.bt.rage .fe{filter:drop-shadow(0 0 14px #ef4444) hue-rotate(-40deg) saturate(1.6); animation-duration:1.1s}
+.bt.rage .hpb i{background:linear-gradient(90deg,#ef4444,#7f1d1d)}
+.bt.rage .foe{background:radial-gradient(ellipse at center,#7f1d1d66,transparent 70%)}
+.rbn{margin:4px 0 2px; padding:8px 12px; border-radius:12px; background:linear-gradient(90deg,#7f1d1d,#b91c1c); color:#fff; text-align:center; font-weight:700; animation:pop .35s}
+.cons{color:#fbbf24; font-weight:700}
+.revg{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; border-color:#f87171aa; background:linear-gradient(90deg,#3a1020,var(--card))}
+
+/* ---------- 提示詞 B：多回合試煉（回合、連擊倍率、分數條、時間軸、節奏隕石） ---------- */
+.ghud{position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:6px 0 10px; padding:8px 12px 18px; border:1px solid var(--line); border-radius:14px; background:#0b1230}
+.ghud .grd{font-weight:800}
+.ghud .gcb{color:var(--mute); font-weight:700} .ghud .gcb.hot{color:#fb923c} .ghud .gcb.up{animation:pop .35s}
+.ghud .gsc{margin-left:auto; font-variant-numeric:tabular-nums} .ghud .gsc b{font-size:1.25rem; color:#ffd166}
+.gsb{position:relative; flex-basis:100%; height:12px; border-radius:9px; background:#1e2a5a}
+.gsb i{display:block; height:100%; width:0; border-radius:9px; background:linear-gradient(90deg,#38bdf8,#ffd166); transition:width .4s}
+.gsb em{position:absolute; top:13px; transform:translateX(-50%); font-style:normal; font-size:.68rem; line-height:1; color:#475569; white-space:nowrap} .gsb em.on{color:#ffd166}
+.gpop{position:absolute; right:12px; top:-8px; color:#ffd166; font-weight:900; pointer-events:none; text-shadow:0 2px 6px #000c; animation:rise2 1.05s forwards}
+.ground{text-align:center; padding:18px 12px; border:1px dashed #3b4a8a; border-radius:16px; background:radial-gradient(#141b4a,#070b20)}
+.ground .grn{color:var(--mute); font-weight:700; letter-spacing:.1em} .ground h2{margin:4px 0 6px} .ground .grh{color:#fbbf24; font-weight:700}
+.gask{margin:4px 0 8px}
+.tsc b{font-size:1.6rem; color:#ffd166}
+.tl{display:grid; gap:6px; margin:8px 0; padding:10px; border:1px solid var(--line); border-radius:14px; background:radial-gradient(#141b4a,#070b20)}
+.tli{padding:10px 12px; border-radius:12px; background:var(--card2); border-left:4px solid #ffd166; font-weight:700}
+.tli.new{animation:pop .35s; border-left-color:var(--ok)}
+.tlg{min-height:38px; border:2px dashed #3b4a8a; border-radius:10px; background:transparent; color:var(--mute); font-weight:700; touch-action:manipulation}
+.tlg:hover:not(:disabled){border-color:var(--acc); color:var(--acc)} .tlg.sel{border-style:solid; border-color:var(--acc); color:var(--acc); background:#4b3c0a66}
+.tlg.ok{border-style:solid; border-color:var(--ok); color:#86efac; background:#14532d66} .tlg.no{border-style:solid; border-color:var(--bad); color:#fca5a5; background:#5b1a2a66} .tlg:disabled{cursor:default}
+.tl.words{display:flex; flex-wrap:wrap; align-items:center; gap:4px} .tl.words .tli{border-left:0; border-bottom:3px solid #ffd166; padding:8px 10px} .tl.words .tlg{min-width:36px; min-height:44px; padding:0 6px}
+.tlc{text-align:center; margin:4px 0 8px} .tlc b{display:inline-block; margin:4px; padding:8px 14px; border-radius:12px; background:#fb923c; color:#1a1a2e} .tlc small{display:block; color:var(--mute)}
+.met.stop{animation:none}
+.met.still{animation:none; top:62%}
+.met.armed span{background:#ffd166; box-shadow:0 0 0 3px #fff8, 0 0 24px #ffd166; animation:pulse .6s infinite}
+.met.boom{animation:boom .35s forwards}
+.met.crash{animation:crash .45s} .met.crash span{background:#ef4444; color:#fff}
+@keyframes crash{0%,100%{transform:translate(-50%,-100%)}25%{transform:translate(calc(-50% - 8px),-100%) rotate(-8deg)}75%{transform:translate(calc(-50% + 8px),-100%) rotate(8deg)}}
+.met:disabled{cursor:default}
+.lz{position:absolute; left:50%; bottom:0; width:6px; transform:translateX(-50%); border-radius:6px; background:linear-gradient(#fff,#38bdf8); box-shadow:0 0 14px #38bdf8; pointer-events:none; animation:lzf .45s forwards}
+@keyframes lzf{to{opacity:0}}
+.pp{position:absolute; left:50%; top:16%; transform:translateX(-50%); padding:6px 12px; border-radius:12px; background:#14532d; border:1px solid var(--ok); color:#bbf7d0; font-weight:800; white-space:nowrap; pointer-events:none; animation:pop .35s}
+.bk .bkn{display:block; color:var(--mute); font-size:.7rem; font-weight:500}
+@media (pointer:coarse){.tlg,.tl.words .tlg{min-height:48px}}     /* 觸控：時間軸的「＋」也至少 48px */
