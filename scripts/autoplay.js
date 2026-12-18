@@ -369,8 +369,8 @@ window.__rpgOne = async () => {
     chk(r1.pop === '−105' && hpOf(r1.hp) === hp0 - 105, `火力 105 的命中應該是 −105，實際 ${r1.pop}（HP ${hp0} → ${hpOf(r1.hp)}）`);
     for (let i = 0; i < 30 && !$('.result'); i++) await answer(true);
     await sleep(150);
-    chk(!!$('.result') && tx($('.drop')).includes('數學星核 ×2'), '第一次打倒 Boss（有答錯）應該掉落數學星核 ×2：' + tx($('.drop')));
-    chk((me().rpg.mats.math || 0) === m0 + 2, '星核沒有存進 p.rpg.mats');
+    chk(!!$('.result') && tx($('.drop')).includes('數學星核 ×3') && tx($('.drop')).includes('狂暴'), '第一次打倒 Boss（有答錯）應該掉落數學星核 ×3（2＋打倒狂暴迷霧獸 1）：' + tx($('.drop')));
+    chk((me().rpg.mats.math || 0) === m0 + 3, '星核沒有存進 p.rpg.mats');
     // 5) 真正的升級彈窗（關掉快速模式）：顯示等級變化，按「繼續」關閉
     window.__fast = false; me().xp = 1800; location.hash = '#/'; await sleep(400);
     const ov = $('.ov.lvup');

@@ -1,6 +1,7 @@
 // RPG 成長系統（js/rpg.js）的測試：node scripts/test-rpg.mjs
 // 涵蓋：等級公式、舊存檔補發等級／技能點／星核、升級檢查與解鎖、太空船與模組能力、升級花費與失敗不扣東西、
-//       戰鬥結算（連擊爆擊、護盾反彈、各科被動、大招、修復）、沒有升級時戰鬥和原本一模一樣
+//       戰鬥結算（連擊爆擊、護盾反彈、各科被動、大招、修復）、沒有升級時戰鬥和原本一模一樣、
+//       動作化（瞄準條的指針與金色區、瞄準爆擊倍率、⚡ 艦船大招、狂暴階段、輸了的安慰獎）
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -53,7 +54,7 @@ eq([base.atk, base.hearts, base.combo, base.critAt, base.critPct, base.scan, bas
 eq(R.stats(R.blank(), '❓').ship.name, '星航號', '不認得的太空船：用星航號的能力');
 eq(R.stats(R.blank(), undefined).atk, 100, '沒有太空船：用星航號的能力');
 const big = R.stats({lv: 6, mods: {atk: 2, hp: 1, crit: 3, charge: 1}, passives: {math: 2}}, '🐉');
-eq([big.atk, big.hearts, big.combo, big.critPct, big.heal, big.ult, big.ultMul, big.charge, big.pas], [130, 1, 1.9, 20, 1, true, 3.5, 25, {math: 2}], '神龍＋模組：火力 130、愛心 +1、連擊 ×1.9、爆擊率 20%');
+eq([big.atk, big.hearts, big.combo, big.critPct, big.heal, big.ult, big.ultKind, big.ultPow, big.charge, big.pas], [130, 1, 1.9, 20, 1, true, 'laser', 0.35, 25, {math: 2}], '神龍＋模組：火力 130、愛心 +1、爆擊 ×1.9、爆擊率 20%、Lv.6 雷射齊射 35%');
 eq(R.stats({lv: 2, passives: {math: 1}}, '🚀').pas, {}, 'Lv.3 以前被動不會發動');
 eq([R.stats({lv: 1}, '🚁').heal, R.stats({lv: 2}, '🚁').heal, R.stats({lv: 2}, '🚁').hearts], [0, 2, 1], '救援直升機：Lv.2 修復 2 次、愛心 +1');
 eq([R.stats({lv: 3}, '🛰️').charge0, R.stats({lv: 4}, '🛰️').charge0, R.stats({lv: 10}, '🛰️').charge0, R.stats({lv: 10}, '🚀').charge0], [0, 30, 80, 50], '開場充能：衛星 30%、王牌艦長 50%');
@@ -115,6 +116,36 @@ eq(inv.rpg.sp, R.spLeft(inv.rpg), '補發與升級之後，技能點仍然 ＝ �
   const sh = R.miss(S, b, 'math', 0);
   eq([sh.hurt, sh.reflect, b.hearts, b.shieldOn], [false, 1, 2, false], '🛡️ 護盾：擋下攻擊、反彈 1 次命中');
 }
+// 動作化：瞄準條（答對後抓準金色區按下發射就爆擊）
+{
+  eq([0, 250, 500, 1000, 1500, 2000, 2500].map(t => R.needle(t, 1000)), [0, 0.25, 0.5, 1, 0.5, 0, 0.5], '指針來回移動：每 1 秒走完一趟');
+  eq([R.needle(0, 1000, 1), R.needle(250, 1000, 1.5), R.needle(-250, 1000)], [1, 0.25, 0.25], '指針起點可以不同（ph），時間是負的也不會出錯');
+  eq([R.aimAt(0.5, 0.5, 0.2), R.aimAt(0.55, 0.5, 0.2), R.aimAt(0.6, 0.5, 0.2), R.aimAt(0.61, 0.5, 0.2)],
+    [{gold: true, prec: 1}, {gold: true, prec: 0.5}, {gold: true, prec: 0}, {gold: false, prec: 0}], '金色區：正中央準度 1、邊緣 0、外面沒中');
+  const S = R.stats(R.blank(), '🚀'), b0 = {...R.battleInit(S), hearts: 3, max: 3};
+  eq([R.aimZone(S, b0, 'math'), R.aimZone(S, {...b0, combo: 2}, 'math'), R.aimZone(S, {...b0, combo: 9}, 'math')], [{w: 0.14, T: 1000}, {w: 0.22, T: 1000}, {w: 0.3, T: 1000}], '連擊越多金色區越寬（最寬 30%）');
+  eq(R.aimZone(S, {...b0, combo: 9}, 'math', true), {w: 0.24, T: 750}, '狂暴階段：金色區變窄、指針變快');
+  eq(R.aimZone(R.stats(R.blank(), '🦄'), b0, 'math').w, 0.18, '獨角獸：金色區提早一級變寬');
+  eq(R.aimZone(R.stats({lv: 3, passives: {english: 1}}, '🚀'), {...R.battleInit(R.stats({lv: 3, passives: {english: 1}}, '🚀')), hearts: 3, max: 3}, 'english').w, 0.18, '英語單字連鎖會讓金色區一起變寬');
+  const b = {...R.battleInit(S), hearts: 3, max: 3};
+  const muls = [0, 1, 2, 3, 4].map(() => R.hit(S, b, 'math', 0.99, {gold: false, prec: 0}).mul);
+  eq(muls, [1, 1, 1, 1, 1], '瞄準沒中：連擊再高也是一般命中（連擊改成讓金色區變寬）');
+  b.combo = 0;
+  const h1 = R.hit(S, b, 'math', 0.99, {gold: true, prec: 1}), h2 = R.hit(S, b, 'math', 0.99, {gold: true, prec: 0}), h3 = R.hit(S, b, 'math', 0.99, {gold: true, prec: 0.6});
+  eq([h1.mul, h1.crit, h1.perfect, h2.mul, h2.perfect, h3.mul], [2, true, true, 1.5, false, 1.8], '瞄準命中金色區：新手爆擊 ×1.5～×2，正中央是「完美」');
+  eq(h1.fx, ['🎯 完美瞄準 ×2'], '瞄準結果寫在發動的效果裡');
+  const D = R.stats({lv: 1, mods: {crit: 5}}, '🐉'), d = {...R.battleInit(D), hearts: 3, max: 3};
+  eq([R.hit(D, d, 'math', 0.1, {gold: false, prec: 0}).mul, R.hit(D, d, 'math', 0.1, {gold: true, prec: 1}).mul, R.hit(D, d, 'math', 0.9, {gold: false, prec: 0}).mul], [2.52, 3.12, 1.2], '神龍：幸運爆擊照樣發動；瞄準更準時取比較大的倍率');
+  let full = 0, q = 0; const bb = {...R.battleInit(S), hearts: 3, max: 3};
+  while (full < 8 - 1e-9) { full += R.hit(S, bb, 'math', 0.99, {gold: true, prec: 1}).mul; q++; }
+  let none = 0, q2 = 0; const bn = {...R.battleInit(S), hearts: 3, max: 3};
+  while (none < 8 - 1e-9) { none += R.hit(S, bn, 'math', 0.99, {gold: false, prec: 0}).mul; q2++; }
+  eq([q, q2], [4, 8], '新手打 800 HP 的 Boss：每次都完美要 4 題、完全沒瞄準要 8 題（直接結算是 6 題）');
+}
+// 狂暴階段、安慰獎
+eq([R.enraged({dealt: 3.99}, 8), R.enraged({dealt: 4}, 8), R.enraged({dealt: 0.5}, 1), R.RAGE], [false, true, true, 0.5], '狂暴階段：HP 降到一半以下');
+eq([R.DROP.rage, R.bossDrop(false, false) + R.DROP.rage], [1, 1], '打倒狂暴的迷霧獸多掉 1 顆星核');
+eq([R.consolation(4), R.consolation(0), R.consolation(-2), R.consolation('x')], [{xp: 12, coins: 8}, {xp: 0, coins: 0}, {xp: 0, coins: 0}, {xp: 0, coins: 0}], '輸了的安慰獎：每答對 1 題經驗 3、星塵 2');
 // 各科被動
 {
   const S = R.stats({lv: 3, passives: {math: 2, chinese: 1, english: 1, biology: 1, physchem: 2, earth: 1, history: 1, geography: 2, civics: 1}}, '🚀');
@@ -149,15 +180,27 @@ eq(inv.rpg.sp, R.spLeft(inv.rpg), '補發與升級之後，技能點仍然 ＝ �
   eq([R.hit(D, d, 'math', 0.19).crit, (d.combo = 0, R.hit(D, d, 'math', 0.2).crit)], [true, false], '神龍龍之怒：20% 機率爆擊');
   const U = R.stats({lv: 1}, '🦄'), u = {...R.battleInit(U), hearts: 3, max: 3};
   eq([R.hit(U, u, 'math', 0.99).crit, R.hit(U, u, 'math', 0.99).mul], [false, 1.87], '獨角獸：連續答對 2 題就爆擊（×1.7）');
-  const A = R.stats({lv: 4}, '🚀'), a = {...R.battleInit(A), hearts: 3, max: 3};
-  eq(R.fire(a), false, '充能不到 100%：不能發射大招');
+  const A = R.stats({lv: 4}, '🚀'), a = {...R.battleInit(A), hearts: 3, max: 3, dealt: 0};
+  eq(R.useUlt(A, a, 8).ok, false, '充能不到 100%：不能發動大招');
   for (let i = 0; i < 5; i++) R.hit(A, a, 'math', 0.99);
   eq(a.charge, 100, '答對 5 題充滿');
-  eq([R.fire(a), a.armed, a.charge], [true, true, 0], '發射大招：裝填、充能歸零');
-  R.miss(A, a, 'math', 0.99); a.hearts = 3;
-  eq(a.armed, true, '大招裝填後答錯：保留到下一次答對');
-  eq([R.hit(A, a, 'math', 0.99).mul, a.armed], [2.5, false], '超新星砲：下一題答對傷害 ×2.5');
-  eq(R.stats({lv: 6}, '🚀').ultMul, 3.5, 'Lv.6 銀河砲：×3.5');
+  a.dealt = 1; const L1 = R.useUlt(A, a, 8);
+  eq([L1.ok, L1.kind, L1.dmg, a.dealt, a.charge], [true, 'laser', 2, 3, 0], '星航號雷射齊射：直接打掉 25% HP（800 HP 的 Boss −200）、充能歸零');
+  a.charge = 100; a.dealt = 7.5; const L2 = R.useUlt(A, a, 8);
+  eq([L2.ok, L2.dmg, a.dealt], [true, 0.49, 7.99], '雷射齊射最多打到剩 1 HP：最後一擊要靠答對');
+  a.charge = 100; const L3 = R.useUlt(A, a, 8);
+  eq([L3.ok, a.charge, a.dealt], [false, 100, 7.99], '只剩 1 HP 時雷射齊射不能用，也不會浪費充能');
+  eq([R.stats({lv: 6}, '🚀').ultPow, R.stats({lv: 4}, '🛸').ultKind, R.stats({lv: 4}, '🛸').ultPow, R.stats({lv: 6}, '🧙').ultPow], [0.35, 'overload', 2, 3], 'Lv.6 大招進化：雷射 35%、護盾過載 ×3；飛碟、大法師是護盾過載');
+  eq(Object.keys(R.SHIP_STATS).map(e => R.SHIP_STATS[e].ult), ['laser', 'overload', 'laser', 'laser', 'overload', 'laser', 'laser', 'overload'], '每艘太空船的大招種類');
+  const O = R.stats({lv: 4}, '🛸'), o = {...R.battleInit(O), hearts: 2, max: 3, dealt: 0, charge: 100};
+  const o1 = R.useUlt(O, o, 8);
+  eq([o1.ok, o1.kind, o1.heal, o.hearts, o.armed, o.armMul, o.charge], [true, 'overload', 1, 3, true, 2, 0], '護盾過載：回 1 顆愛心、下一題傷害 ×2');
+  o.charge = 100; eq([R.useUlt(O, o, 8).ok, o.charge], [false, 100], '護盾過載還沒用掉時不能再發動');
+  R.miss(O, o, 'math', 0.99); o.hearts = 3;
+  eq(o.armed, true, '護盾過載後答錯：保留到下一次答對');
+  eq([R.hit(O, o, 'math', 0.99).mul, o.armed, o.armMul], [2, false, 1], '下一題答對傷害 ×2，用掉之後恢復');
+  const o2 = {...R.battleInit(O), hearts: 3, max: 3, dealt: 0, charge: 100};
+  eq([R.useUlt(O, o2, 8).heal, o2.hearts], [0, 3], '愛心滿的時候護盾過載不會超過上限');
   const N = R.stats({lv: 3}, '🚀'), nn = {...R.battleInit(N), hearts: 3, max: 3};
   R.hit(N, nn, 'math', 0.99); eq(nn.charge, 0, '還沒解鎖大招：不會充能');
   const H = R.stats({lv: 2}, '🚀'), h = {...R.battleInit(H), hearts: 3, max: 3};
