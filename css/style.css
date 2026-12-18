@@ -668,6 +668,9 @@ details.chf[open] summary{border-color:var(--acc)}
   .rpt{grid-template-columns:repeat(4,1fr)}
   .hangar{display:grid; grid-template-columns:repeat(4,1fr)}
 }
+/* 寬螢幕：減少左右留白，遊戲卡片（實驗室、試煉、Boss 戰、作答）跟著放大 */
+@media (min-width:1100px){ main{max-width:1240px} .stage,.quiz{max-width:960px} .duel{max-width:1160px} }
+@media (min-width:1500px){ main{max-width:1380px} .stage,.quiz{max-width:1080px} .duel{max-width:1300px} }
 /* 減少動態效果：系統設定，或在「我的」頁開啟 */
 body.calm *{animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
 
