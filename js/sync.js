@@ -1,9 +1,9 @@
-/* 每週統計與備份合併的純邏輯（不碰畫面、不碰 localStorage），瀏覽器和 node 測試共用。需要先載入 js/srs.js。
+/* 每週統計與備份合併的純邏輯（不碰畫面、不碰 localStorage），瀏覽器和 node 測試共用。需要先載入 js/srs.js、js/rpg.js。
    - weekStats：把每日紀錄 p.log 加總成最近 7 天的數字（家長週報用）
    - mergeProfile：匯入備份時，把兩份同名的存檔合併起來（取較大值、取聯集），不覆蓋任何一方的紀錄 */
 (function (G) {
 'use strict';
-const SRS = G.SRS;
+const SRS = G.SRS, RPG = G.RPG;
 
 /* log = {日期: {n, right, mins}}；回傳 today 往前 7 天（含今天）的合計 */
 function weekStats(log, today, days = 7) {
@@ -61,6 +61,13 @@ function mergeProfile(a, b) {
   Object.keys(a.hist || {}).forEach(u => { const h = {...((b.hist || {})[u] || {})}; Object.keys(a.hist[u]).forEach(d => { const x = a.hist[u][d], y = h[d] || [0, 0]; h[d] = [mx(x[0], y[0]), mx(x[1], y[1])]; }); o.hist[u] = h; });
   o.log = {...(b.log || {})};
   Object.keys(a.log || {}).forEach(d => { const x = a.log[d], y = o.log[d] || {}; o.log[d] = {n: mx(x.n, y.n), right: mx(x.right, y.right), mins: mx(x.mins, y.mins)}; });
+  if (a.rpg || b.rpg) {                          // RPG：等級、模組、被動取較高的；星核每科取較大值
+    const x = a.rpg || {}, y = b.rpg || {}, keys = k => [...new Set([...Object.keys(x[k] || {}), ...Object.keys(y[k] || {})])];
+    const r = {lv: Math.max(x.lv || 1, y.lv || 1), mats: {}, mods: {atk: 0, hp: 0, crit: 0, charge: 0}, passives: {}};
+    ['mats', 'mods', 'passives'].forEach(k => keys(k).forEach(i => { r[k][i] = mx((x[k] || {})[i], (y[k] || {})[i]); }));
+    r.sp = RPG.spLeft(r);                        // 技能點＝等級給的點數 − 已經花掉的：不會因為匯入舊備份而多出來，也不會少
+    o.rpg = r;
+  }
   return o;
 }
 

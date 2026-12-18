@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const sb = {}; vm.createContext(sb); sb.globalThis = sb;
-for (const f of ['srs', 'sync']) vm.runInContext(readFileSync(new URL(`../js/${f}.js`, import.meta.url), 'utf8'), sb);
+for (const f of ['srs', 'rpg', 'sync']) vm.runInContext(readFileSync(new URL(`../js/${f}.js`, import.meta.url), 'utf8'), sb);
 const S = sb.SYNC;
 let fails = 0, n = 0;
 const canon = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : Array.isArray(v) ? v.map(canon) : v);   // 物件的鍵順序不影響比較
@@ -65,6 +65,19 @@ const M2 = S.mergeProfile(old, {xp: 5, wrong: {}});
 eq([M2.xp, M2.wrong, M2.core.ma7a1, M2.log, M2.rewards], [10, {a: 2}, {e: 0, g: 0, b: 1}, {}, {list: [], log: [], pin: ''}], '舊存檔與缺欄位的存檔也能合併');
 eq(S.mergeProfile({}, {}).mast, {}, '兩邊都是空的');
 eq(S.mergeProfile(undefined, B).xp, 150, '沒有本機存檔時直接採用匯入的');
+
+// RPG：等級、模組、被動取較高；星核每科取較大值；技能點重新算（等級給的 − 花掉的）
+const RA = {lv: 3, sp: 0, mats: {math: 2}, mods: {atk: 2, hp: 0, crit: 0, charge: 0}, passives: {}};
+const RB = {lv: 5, sp: 3, mats: {math: 1, biology: 3}, mods: {atk: 0, hp: 1, crit: 0, charge: 0}, passives: {math: 1}};
+const MR = S.mergeProfile({rpg: RA}, {rpg: RB}).rpg;
+eq(MR, {lv: 5, sp: 0, mats: {math: 2, biology: 3}, mods: {atk: 2, hp: 1, crit: 0, charge: 0}, passives: {math: 1}}, 'RPG 合併：取較高的等級、模組、被動，星核每科取大，技能點重新算');
+eq(S.mergeProfile({rpg: RA}, {}).rpg, {lv: 3, sp: 0, mats: {math: 2}, mods: {atk: 2, hp: 0, crit: 0, charge: 0}, passives: {}}, '匯入沒有 RPG 的舊備份：保留本機的');
+eq(S.mergeProfile({}, {rpg: RB}).rpg.lv, 5, '本機還沒有 RPG：採用匯入的');
+eq('rpg' in S.mergeProfile({xp: 1}, {xp: 2}), false, '兩邊都沒有 RPG：不會憑空多出欄位（載入時才補算）');
+const before = {lv: 3, sp: 2, mats: {}, mods: {atk: 0, hp: 0, crit: 0, charge: 0}, passives: {}};
+const spent = {lv: 3, sp: 0, mats: {}, mods: {atk: 2, hp: 0, crit: 0, charge: 0}, passives: {}};
+eq(S.mergeProfile({rpg: spent}, {rpg: before}).rpg.sp, 0, '花掉技能點後再匯入舊備份：技能點不會變回來');
+eq(S.mergeProfile({rpg: {lv: 4, sp: 3}}, {rpg: {lv: 2, sp: 1}}).rpg.sp, 3, '缺模組欄位的存檔也能合併');
 
 if (fails) { console.error(`\n${fails} / ${n} 項失敗`); process.exit(1); }
 console.log(`OK：每週統計與備份合併 ${n} 項測試全部通過。`);
