@@ -32,6 +32,8 @@ jobs:
         run: node scripts/test-habit.mjs
       - name: 每週統計與備份合併測試
         run: node scripts/test-sync.mjs
+      - name: RPG 成長系統測試（等級、技能點、模組、被動、戰鬥結算）
+        run: node scripts/test-rpg.mjs
       - name: 整理要發布的檔案
         run: |
           mkdir _site

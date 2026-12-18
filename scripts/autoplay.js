@@ -300,6 +300,92 @@ window.__newOne = async () => {
   window.__fast = false;
   return {ok: !errs.length, errs, weekN, cum, sw: !!reg};
 };
+/* 提示詞 6：RPG 成長系統：__rpgOne()
+   用一個暫時的使用者檢查：舊存檔遷移（補等級、技能點、星核）、升級（技能點 +1、解鎖、彈窗）、
+   機庫升級（扣技能點、星塵、星核，卡片寫出「升級前 → 升級後」）、不夠時按不下去、
+   Boss 戰套用能力（愛心上限、HP 數字、火力、數學「驗算護盾」）、第一次打倒 Boss 掉落星核。
+   做完會刪掉暫時的使用者、切回原本的使用者。 */
+window.__rpgOne = async () => {
+  window.__fast = true; window.__lvlog = [];
+  const errs = [], DBm = () => window.__db(), me = () => DBm().profiles[DBm().cur], D = await load(), A = {}, was = DBm().cur, name = '__rpg測試';
+  const chk = (ok, msg) => { if (!ok) errs.push(msg); };
+  D.list.forEach(id => {
+    D.units[id].q.flatMap(q => Array.isArray(q) ? [q] : q.qs).forEach(q => { A[norm(q[0])] = norm(q[1]); });
+    D.lessons[id].cards.filter(c => c.chk).forEach(c => { A[norm(c.chk[0])] = norm(c.chk[1]); });
+  });
+  const qtext = () => { const qb = $('.qbox'); return qb ? norm([...qb.childNodes].filter(n => !(n.classList && n.classList.contains('qtag'))).map(n => n.textContent).join('')) : ''; };
+  async function answer(ok) {                       // Boss 戰答一題（ok：要不要答對），回傳這一題的畫面變化
+    const right = A[qtext()]; if (!right) throw new Stop('Boss 題目找不到答案：' + qtext().slice(0, 30));
+    const tfc = $('.tfc');
+    if (tfc) { const cand = norm(tfc.textContent.replace('👉', '')); $(`.opt[data-tf="${(cand === right) === ok ? 1 : 0}"]`).click(); }
+    else { const o = $$('#qa .opts .opt').find(x => (tx(x.querySelector('.ot')) === right) === ok); if (!o) throw new Stop('Boss 選項找不到'); o.click(); }
+    await sleep(30); $('#cf').click(); await sleep(40);
+    if (!$('#sc #nx')) throw new Stop('Boss 戰按了確定作答，卻沒有停下來顯示說明');
+    const r = {pop: tx([...document.querySelectorAll('.dmg')].pop()), hp: tx($('#hpn')), hearts: tx($('#hearts')), rfx: tx($('.rfx'))};
+    for (let i = 0; i < 60 && $('#sc #nx').disabled; i++) await sleep(50);
+    $('#sc #nx').click(); await sleep(60); return r;
+  }
+  const hpOf = s => Number((s.match(/HP (\d+)/) || [])[1]);
+  try {
+    // 1) 舊存檔遷移：沒有 rpg 的存檔（經驗 900、精熟 1 章、打倒 2 個 Boss）
+    DBm().profiles[name] = {xp: 900, coins: 500, streak: 0, lastDay: '', core: {ma7a1: {e: 1, g: 1, b: 1}, bi7a1: {b: 1}}, wrong: {}, best: {}, at: {}, done: 0, right: 0, ship: '🚀', ships: ['🚀'], daily: {d: ''}, mast: {ma7a1: '2026-01-01'}};
+    DBm().cur = name; location.hash = '#/'; await sleep(40); location.hash = '#/me'; await sleep(200);
+    const r0 = me().rpg || {};
+    chk(r0.lv === 5 && r0.sp === 4, `遷移：經驗 900 應該是 Lv.5、技能點 4，實際 Lv.${r0.lv}、${r0.sp} 點`);
+    chk(JSON.stringify(r0.mats) === JSON.stringify({math: 5, biology: 2}), '遷移：星核應該是數學 5（精熟 3＋Boss 2）、生物 2，實際 ' + JSON.stringify(r0.mats));
+    chk(window.__lvlog.some(x => x.intro), '遷移：沒有排進「艦長系統上線」彈窗');
+    // 2) 升級：經驗到 1250 → Lv.6，技能點 +1，解鎖銀河砲
+    me().xp = 1250; location.hash = '#/me/ship'; await sleep(200);
+    const up = window.__lvlog.find(x => x.to === 6);
+    chk(me().rpg.lv === 6 && me().rpg.sp === 5, `升級：應該是 Lv.6、技能點 5，實際 Lv.${me().rpg.lv}、${me().rpg.sp} 點`);
+    chk(up && up.gained === 1 && up.unlocks.some(u => u.k === 'ult2'), '升級：彈窗資料沒有「+1 技能點、解鎖銀河砲」');
+    chk(!!$('.shipb .sst'), '機庫的太空船卡片沒有顯示屬性');
+    // 3) 機庫升級：主砲火力、數學被動、能量護盾
+    location.hash = '#/me/mod'; await sleep(200);
+    chk($$('.modc').length === 13, `機庫「升級」應該有 4 個模組＋9 個被動，實際 ${$$('.modc').length} 張`);
+    chk(tx($('[data-card="mod:atk"] .mba')).startsWith('火力 100 → 105'), '主砲火力卡片沒有寫「火力 100 → 105」：' + tx($('[data-card="mod:atk"] .mba')).slice(0, 30));
+    $('[data-up="mod:atk"]').click(); await sleep(150);
+    chk(me().rpg.mods.atk === 1 && me().rpg.sp === 4 && me().coins === 480, `升級主砲火力後應該是 Lv.1、技能點 4、星塵 480，實際 Lv.${me().rpg.mods.atk}、${me().rpg.sp}、${me().coins}`);
+    chk(tx($('[data-card="mod:atk"] .mba')).startsWith('火力 105 → 110'), '升級後卡片沒有變成「火力 105 → 110」');
+    chk(!!$('.modc.flash'), '剛升級的卡片沒有閃一下');
+    $('[data-up="pas:math"]').click(); await sleep(150);
+    chk(me().rpg.passives.math === 1 && me().rpg.mats.math === 3, `學習數學被動後應該是 Lv.1、數學星核剩 3（5 − 2），實際 ${me().rpg.passives.math}、${me().rpg.mats.math}`);
+    $('[data-up="mod:hp"]').click(); await sleep(150);
+    chk(me().rpg.mods.hp === 1 && me().rpg.sp === 2, '升級能量護盾後應該是 Lv.1、技能點剩 2');
+    const coins = me().coins; me().coins = 0; location.hash = '#/me/ship'; await sleep(60); location.hash = '#/me/mod'; await sleep(200);
+    const nb = $('[data-up="mod:crit"]');
+    chk(nb && nb.disabled && tx(nb) === '星塵不夠', '星塵不夠時，升級按鈕應該按不下去並寫「星塵不夠」');
+    chk(!!$('[data-card="mod:crit"] .mcost .lack'), '不夠的花費沒有標紅');
+    me().coins = coins;
+    // 4) Boss 戰：愛心 4 顆、數學題答錯一次不扣愛心、每次命中 −105、第一次打倒掉落星核
+    const m0 = me().rpg.mats.math || 0;
+    location.hash = '#/'; await sleep(40); location.hash = '#/play/ma7a2/b'; await sleep(200);
+    for (let i = 0; i < 20 && !$('.qbox'); i++) { if ($('#bgo')) $('#bgo').click(); await sleep(80); }
+    chk(tx($('#hearts')) === '❤️❤️❤️❤️', 'Boss 戰開始時應該有 4 顆愛心（3＋能量護盾 1），實際 ' + tx($('#hearts')));
+    chk(!!$('#sk3') && !!$('#sk4'), 'Lv.6 應該有「修復」和大招按鈕');
+    const hp0 = hpOf(tx($('#hpn'))), w = await answer(false);
+    chk(w.hearts === '❤️❤️❤️❤️' && w.rfx.includes('驗算護盾'), '數學驗算護盾沒有發動：' + w.hearts + ' ' + w.rfx);
+    const r1 = await answer(true);
+    chk(r1.pop === '−105' && hpOf(r1.hp) === hp0 - 105, `火力 105 的命中應該是 −105，實際 ${r1.pop}（HP ${hp0} → ${hpOf(r1.hp)}）`);
+    for (let i = 0; i < 30 && !$('.result'); i++) await answer(true);
+    await sleep(150);
+    chk(!!$('.result') && tx($('.drop')).includes('數學星核 ×2'), '第一次打倒 Boss（有答錯）應該掉落數學星核 ×2：' + tx($('.drop')));
+    chk((me().rpg.mats.math || 0) === m0 + 2, '星核沒有存進 p.rpg.mats');
+    // 5) 真正的升級彈窗（關掉快速模式）：顯示等級變化，按「繼續」關閉
+    window.__fast = false; me().xp = 1800; location.hash = '#/'; await sleep(400);
+    const ov = $('.ov.lvup');
+    chk(ov && /艦長升級/.test(tx(ov)) && /Lv\.6 → Lv\.7/.test(tx(ov)), '升級彈窗沒有出現或沒有寫 Lv.6 → Lv.7');
+    if ($('#lvok')) { $('#lvok').click(); await sleep(100); }
+    chk(!$('.ov'), '按了「繼續」升級彈窗沒有關閉');
+    window.__fast = true;
+  } catch (e) { if (e instanceof Stop) errs.push(e.message); else throw e; }
+  finally {
+    delete DBm().profiles[name]; DBm().cur = was;
+    localStorage.setItem('jhq-v1', JSON.stringify(DBm()));   // 和 app.js 的 save() 一樣寫回（app.js 包在函式裡，這裡叫不到 save）
+    window.__fast = false; location.hash = '#/';
+  }
+  return {ok: !errs.length, errs};
+};
 window.__autoAll = async (filter = () => true, opt = {}) => {
   const D = await load(); window.__auto = { done: false, bad: [], n: 0, kinds: {}, checked: 0, wrongSeen: 0 };
   for (const uid of D.list.filter(filter)) {
