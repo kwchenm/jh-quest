@@ -5,6 +5,7 @@
 ## 1. 不可破壞既有存檔
 
 - localStorage 鍵是 `'jhq-v1'`（`js/app.js` 的 `KEY`），**不可更改**。
+- 另外有一個獨立的鍵 `'jhq-vc'`（`js/counter.js`，點閱計數用：最後一次算進去的日期，或 `'off'` 代表這台裝置不計）。它**不在** `jhq-v1` 的存檔裡，也不會進備份、匯出或合併；不要把它併進存檔。
 - 結構：`DB = {cur, grade, profiles: {名字: 個人存檔}, last, mute, seen, settings, bk, tut}`。
   - `last`：上次進入的科目。`mute`：音效開關。`seen`：看過登艦引導。
   - `settings`：{font（文字大小 %）, vol（音量 0～1）, vib（震動回饋）, calm（減少動態）}，在「我的」頁設定，預設值在 `app.js` 初始化時補上。`calm`（或系統的減少動態）也會關掉 Boss 戰的瞄準條和試煉裡落下的隕石，改成直接結算（`actOK()`）。
@@ -48,7 +49,7 @@
 - 網站執行時需要的新頂層檔案或資料夾，必須同步加進那行 `cp`。
 - 不屬於網站的檔案不要加進去，例如 `README.md`、`CLAUDE.md`、`package.json`、`scripts/`、`.github/`。
 - `index.html` 裡的 `?v=` 版本號：**部署時**由 pages.yml 換成 commit 短碼（只改 `_site` 裡的副本），所以本機改 CSS／JS 不用再手動加一。同一個步驟也會把 `sw.js` 的快取名稱換成同一個短碼，離線快取因此每次部署都會換新。
-- `js/*.js` 一律用 `<script defer>`，順序就是依賴順序（srs、habit、rpg、sync 要在 app.js 之前；sync 會用到 srs 和 rpg）。新增 js 檔要照這個順序加進 index.html。
+- `js/*.js` 一律用 `<script defer>`，順序就是依賴順序（srs、habit、rpg、sync 要在 app.js 之前；sync 會用到 srs 和 rpg）。新增 js 檔要照這個順序加進 index.html。`counter.js` 不依賴其他檔，放在最後。
 - `sw.js` 是網路優先：連得上就用網路、失敗才用快取。`sw.js` 裡的 `__BUILD__` 本機保留原樣即可，不要手動改成數字。
 
 ## 3. 每次修改都要通過檢查
@@ -60,9 +61,10 @@ node scripts/test-srs.mjs
 node scripts/test-habit.mjs
 node scripts/test-sync.mjs
 node scripts/test-rpg.mjs
+node scripts/test-counter.mjs
 ```
 
-- 部署流程也會先跑這六支，失敗就不會上線。
+- 部署流程也會先跑這七支，失敗就不會上線。
 - 新增資料欄位（`data/` 裡的 JSON）時，要同步更新 `scripts/validate.mjs` 與 `README.md`。
 - 改到遊戲流程時，建議再跑自動試玩。先用 `python -m http.server 5173` 開本機伺服器，然後在瀏覽器主控台執行：
   ```js
@@ -76,11 +78,21 @@ node scripts/test-rpg.mjs
   await __rpgOne()                                        // 艦長等級：舊存檔遷移、升級彈窗、機庫升級（升級前 → 升級後）、Boss 戰套用能力、星核掉落
   await __actionOne()                                     // 動作化（關掉快速模式）：瞄準條、⚡ 大招、狂暴階段、輸了的安慰獎、減少動態直接結算、
                                                           // 多回合試煉與節奏隕石（數字鍵、Enter、空白鍵、點一下、落地自動擊碎）；約 40 秒，跑的時候不要切換分頁
+  await __counterOne()                                    // 點閱量：標籤、7 天面板、一天只算一次、失敗不顯示、上方一列不被擠壞、分頁不被推動（用假的計數服務，不會動到真的計數器）；
+                                                          // 視窗寬度 320、375、768、1024、1920 各跑一次，回傳的 errs 是空陣列才算通過
   ```
 
 ## 4. 保持純靜態
 
 不加相依套件、不加後端、不上傳任何個資（包括學習紀錄）。也不加需要付費 API 金鑰的自動化。
+
+唯一的例外是**每天的點閱量**（`js/counter.js`，畫面上方站名旁邊的「👀 今天 N」）：
+
+- 只送「某一天的計數器 +1」給免費的計數服務 Abacus（`abacus.jasoncameron.dev`），不用帳號或金鑰。計數器名稱是亂數字串加日期，不含專案名或人名。
+- 不送名字、學習紀錄、存檔或備份，不帶 cookie、不帶來源網址。服務只看得到任何網路請求本來就會帶的東西（例如 IP）。
+- 只在正式網站（`kwchenm.github.io`）計數；同一台裝置一天只算 1 次，記號放在 `localStorage['jhq-vc']`（不在存檔裡，也不進備份）。
+- 失敗只是不顯示標籤，不可以影響遊戲。
+- 不可以再加其他統計或追蹤工具（Google Analytics、追蹤像素、裝置指紋…），也不可以在這個請求裡多送任何欄位。`scripts/test-counter.mjs` 會檢查網址和請求內容。
 
 ## 5. 題目 ID
 
