@@ -1,4 +1,4 @@
-/* 每天的點閱量：畫面上方右邊的「👀 今天 N」，點一下看最近 7 天。說明見 README「每天的點閱量」。
+/* 每天的點閱量：畫面上方、站名旁邊的「👀 今天 N」，點一下看最近 7 天。說明見 README「每天的點閱量」。
    - 用免費的計數服務 Abacus（abacus.jasoncameron.dev，不用帳號、不用金鑰）。每天一個計數器：名稱 ＝ 亂數字串 ＋ 台灣日期。
    - 同一台裝置一天只算 1 次：localStorage 的 jhq-vc 記著最後一次算的日期。它不在存檔（jhq-v1）裡，也不會進備份。
    - 只送「某一天的計數器 +1」：不含姓名、學習紀錄、存檔；不帶 cookie、不帶來源網址。
@@ -18,6 +18,7 @@ const dayKey = t => new Date((t == null ? Date.now() : t) + 8 * 36e5).toISOStrin
 const lastDays = (t, n) => Array.from({length: n}, (_, i) => dayKey(t - i * DAY));                   // 今天、昨天…，由新到舊
 const num = j => { const v = j && j.value; return Number.isInteger(v) && v >= 0 && v < 1e9 ? v : null; };
 const fmt = n => n.toLocaleString('zh-TW');
+const short = n => n < 1e4 ? fmt(n) : (n / 1e4).toFixed(1).replace(/\.0$/, '') + '萬';          // 標籤上用：12345 → 1.2萬（太長會擠壞上方一列）
 const label = (key, now) => {
   const gap = Math.round((Date.parse(dayKey(now) + 'T00:00:00Z') - Date.parse(key + 'T00:00:00Z')) / DAY);
   return gap === 0 ? '今天' : gap === 1 ? '昨天' : key.slice(5).replace('-', '/') + '（' + WEEKDAYS[new Date(key + 'T00:00:00Z').getUTCDay()] + '）';
@@ -86,15 +87,17 @@ function open() {
       + `<p class="mute sm">同一台裝置一天只算 1 次。${r.off ? '這台裝置不計入。' : ''}只送「+1」給免費的計數服務，不含姓名、學習紀錄。</p>`;
   };
   setOpen(true);
+  const vw = env.doc.documentElement.clientWidth || 0;   // 面板對齊標籤，但不超出畫面（寬度同 CSS 的 min(330px, 100vw - 24px)）
+  pop.style.left = Math.max(12, Math.min(ctx.chip.offsetLeft, vw - Math.min(330, vw - 24) - 12)) + 'px';
   if (memo && memo.day === r.day && env.now() - memo.t < 6e4) return show(memo.rows);
   pop.innerHTML = head + '<p class="mute sm">讀取中…</p>';
   week(env, r.n).then(rows => { memo = {day: r.day, t: env.now(), rows}; show(rows); });
 }
 
 function render(env, chip, pop, r) {
-  ctx = {env, chip, pop, r}; setOpen(false);
+  ctx = {env, chip, pop, r}; memo = null; setOpen(false);
   if (!r) { chip.hidden = true; return; }
-  chip.querySelector('b').textContent = fmt(r.n);
+  chip.querySelector('b').textContent = short(r.n);
   const tip = `今天有 ${fmt(r.n)} 台裝置打開過，點一下看每天的數字`;
   chip.title = tip; chip.setAttribute('aria-label', tip); chip.hidden = false;
   chip.onclick = e => { e.stopPropagation(); if (ctx.pop.hidden) open(); else setOpen(false); };
@@ -114,6 +117,6 @@ function init(o) {
   return today(env).then(r => { render(env, chip, pop, r); return r; }, () => { render(env, chip, pop, null); return null; });
 }
 
-G.COUNTER = {HOST, API, NS, FLAG, dayKey, lastDays, label, num, call, today, week, nocount, init};
+G.COUNTER = {HOST, API, NS, FLAG, dayKey, lastDays, label, num, short, call, today, week, nocount, init};
 if (G.document && G.document.getElementById) init();
 })(typeof globalThis !== 'undefined' ? globalThis : window);

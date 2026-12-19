@@ -43,6 +43,9 @@ eq([C.label('2026-12-19', T0), C.label('2026-12-18', T0), C.label('2026-12-17', 
 eq([C.num({value: 5}), C.num({value: 0}), C.num({value: -1}), C.num({value: '5'}), C.num({value: 1.5}), C.num({value: 1e12}), C.num(null), C.num({})],
    [5, 0, null, null, null, null, null, null], '只收 0 以上的整數');
 
+eq([C.short(0), C.short(999), C.short(9999), C.short(10000), C.short(12345), C.short(99999), C.short(100234), C.short(123456)],
+   ['0', '999', '9,999', '1萬', '1.2萬', '10萬', '10萬', '12.3萬'], '標籤上的數字：一萬以上縮成「萬」，免得擠壞上方一列');
+
 // ---- 名稱與網址格式
 ok(/^[A-Za-z0-9_-]{3,64}$/.test(C.NS), '名稱空間符合服務的格式');
 ok(/^[0-9a-f]{16}$/.test(C.NS), '名稱空間是 16 個亂數字元（只有 0-9、a-f，不可能含專案名或人名）');
