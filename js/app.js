@@ -391,14 +391,14 @@ function stepDialog(box, x, done) {
   draw();
 }
 
-/* --- 步驟：實驗室（動手做 → 按「確定作答」才判定，每個任務只有一次機會） --- */
+/* --- 步驟：實驗室（動手做 → 按「確定作答」才判定；每個任務 3 次機會，前兩次答錯給漸進提示，第 3 次才公布答案） --- */
 function stepLab(box, x, done) {
-  const lab = LABS[x.u.id], s = lab.init(); let mi = 0, acts = 0, judged = false, missed = 0;
+  const lab = LABS[x.u.id], s = lab.init(), TRIES = 3; let mi = 0, acts = 0, judged = false, missed = 0, tries = 0;
   const cur = () => lab.missions[mi];
   const txt = v => typeof v === 'function' ? v(s) : v;
   const ctrls = () => typeof lab.ctrl === 'function' ? lab.ctrl(s) : (lab.ctrl || []);
   const fv = c => c.fmt ? c.fmt(s[c.k]) : s[c.k];
-  const enter = () => { acts = 0; judged = false; s.judged = false; s.right = false; s.mi = mi; if (cur().set) cur().set(s); };
+  const enter = () => { acts = 0; tries = 0; judged = false; s.judged = false; s.right = false; s.mi = mi; if (cur().set) cur().set(s); };
   const ctrlHTML = () => ctrls().map((c, i) => {
     if (c.type === 'btn') return `<button class="lbtn" data-b="${i}">${esc(c.label)}</button>`;
     if (c.type === 'toggle') return `<button class="lbtn tog ${s[c.k] ? 'on' : ''}" data-t="${i}" aria-pressed="${!!s[c.k]}">${s[c.k] ? '✅' : '⬜'} ${esc(c.label)}</button>`;
@@ -411,9 +411,9 @@ function stepLab(box, x, done) {
       ${mi === 0 ? say(x.s, lab.intro) : ''}
       <div class="mis" id="lm">🎯 ${md(cur().t)}</div>
       <div class="labview" id="lv">${lab.view(s)}</div><div class="reads" id="lr">${readHTML()}</div><div class="ctrls" id="lc">${ctrlHTML()}</div>
-      <div id="lf" aria-live="polite"></div>
+      <div id="lh" aria-live="polite"></div><div id="lf" aria-live="polite"></div>
       <div class="row c" id="la"><button class="btn ghost" id="lhint">💡 給我提示</button><button class="btn" id="lok" disabled>先動手做，再按確定</button></div>
-      <p class="mute sm c" id="lrule">做好之後按「確定作答」才會判定，每個任務只有一次機會。</p></div>`;
+      <p class="mute sm c" id="lrule">做好之後按「確定作答」才會判定。每個任務有 ${TRIES} 次機會：答錯會給提示，改一改再試。</p></div>`;
     fit();
   };
   const fit = () => {                              // 刻度數字至少 16px：算出這張圖每 1px 等於幾個 SVG 單位（--u），CSS 用它放大 .tn
@@ -431,7 +431,7 @@ function stepLab(box, x, done) {
     return best;
   };
   const refresh = full => { $('#lv', box).innerHTML = lab.view(s); $('#lr', box).innerHTML = readHTML(); if (full) $('#lc', box).innerHTML = ctrlHTML(); fit(); };
-  const acted = () => { acts++; const b = $('#lok', box); if (b && b.disabled) { b.disabled = false; b.textContent = '確定作答 ✔'; } };
+  const acted = () => { acts++; const b = $('#lok', box); if (b && b.disabled) { b.disabled = false; b.textContent = tries ? `再確定一次 ✔（還有 ${TRIES - tries} 次機會）` : '確定作答 ✔'; } };
   const mine = () => {                             // 孩子的答案（答錯時拿來對照）
     const c = ctrls().filter(c => c.type !== 'btn').map(c => c.type === 'toggle' ? (s[c.k] ? '✅' + c.label : '')
       : c.type === 'choice' ? `${c.label}：${(c.opts.find(o => o[0] === s[c.k]) || ['', s[c.k]])[1]}` : `${c.label}：${fv(c)}${c.unit || ''}`).filter(Boolean);
@@ -440,24 +440,39 @@ function stepLab(box, x, done) {
   const judge = () => {
     if (judged || !acts) return;
     const m = cur(), ok = !!m.ok(s);
+    if (!tries) { tally(x.u.id, ok); if (!ok) missed++; }   // 章節作答紀錄只記第一次作答（後來改對的不算，避免灌水精熟判定）
+    tries++;
+    if (!ok && tries < TRIES) return retry(m);
     let html;
-    if (ok) { sfx.ok(); html = `<b class="ok">✔ 答對了！</b><br>${md(txt(m.say))}`; }
+    if (ok) { sfx.ok(); html = `<b class="ok">${tries > 1 ? '✔ 改對了！' : '✔ 答對了！'}</b><br>${md(txt(m.say))}`; }
     else {
-      sfx.no(); missed++;
+      sfx.no();
       const my = mine(), why = m.why ? txt(m.why) : m.hint ? txt(m.hint) : '';
       if (m.set) m.set(s); m.sol(s);              // 公布正確答案：畫面換成正確的樣子
-      html = `<b class="no">✘ 這樣還不對。</b>${my ? `<br>你的答案：${my}` : ''}${why ? `<br>${m.why ? '原因' : '怎麼想'}：${md(why)}` : ''}<br><b>正確答案</b>（畫面已經換成正確的樣子）：${md(txt(m.say))}`;
+      html = `<b class="no">✘ ${TRIES} 次都還不對，來看正確答案。</b>${my ? `<br>你的答案：${my}` : ''}${why ? `<br>${m.why ? '原因' : '怎麼想'}：${md(why)}` : ''}<br><b>正確答案</b>（畫面已經換成正確的樣子）：${md(txt(m.say))}`;
     }
-    judged = true; s.judged = true; s.right = ok; tally(x.u.id, ok);
+    judged = true; s.judged = true; s.right = ok;
     refresh(true);
     $('.lab', box).classList.add('judged'); $('#lm', box).classList.add(ok ? 'done' : 'miss');
-    $('#lf', box).innerHTML = note(html, ok);
+    $('#lf', box).innerHTML = note(html, ok); $('#lh', box).innerHTML = '';
     $('#la', box).innerHTML = ''; const r = $('#lrule', box); if (r) r.remove();
     nextBtn($('#la', box), mi + 1 < lab.missions.length ? '下一個任務 →' : '完成實驗 🎉', !ok, next);
     const n = $('#nx', box); if (n && n.scrollIntoView && !window.__fast) n.scrollIntoView({behavior: 'smooth', block: 'center'});
   };
+  const retry = m => {                             // 答錯、還有機會：畫面不重設，給漸進提示（第 1 次：哪裡不對；第 2 次：往哪裡改），要先改一改才能再按確定
+    sfx.no(); acts = 0;
+    const my = mine(), h = m.hint ? txt(m.hint) : '';
+    let n = ''; try { n = window.LABNUDGE ? window.LABNUDGE(lab, s, tries) : ''; } catch (e) { n = ''; }
+    const tip = tries === 1 ? [h ? `💡 提示：${md(h)}` : '', n ? `👀 哪裡不對：${md(n)}` : ''].filter(Boolean)
+      : [`🧭 再提示：${md(n || h || '仔細看上面的讀數，想想任務要你做到什麼。')}`];
+    if (!tip.length) tip.push('💡 仔細看上面的讀數，想想任務要你做到什麼。');
+    $('#lf', box).innerHTML = note(`<b class="no">✘ ${tries === 1 ? '還不對，再試一次！' : '還是不對，再想想！'}</b>（還有 ${TRIES - tries} 次機會${TRIES - tries === 1 ? '，這是最後一次' : ''}）${my ? `<br>你的答案：${my}` : ''}<br>${tip.join('<br>')}`, false);
+    $('#lh', box).innerHTML = '';
+    const b = $('#lok', box); b.disabled = true; b.textContent = '先改一改，再按確定';
+    const f = $('#lf', box); if (f.scrollIntoView && !window.__fast) f.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  };
   const next = () => { if (++mi >= lab.missions.length) { earn(x, 15, missed ? 5 : 10); bump('game'); return done(); } enter(); draw(); window.scrollTo(0, 0); };
-  const hint = () => { if (judged) return; const h = cur().hint; $('#lf', box).innerHTML = `<div class="exp pop">💡 ${h ? md(txt(h)) : '仔細看上面的讀數，想想任務要你做到什麼。'}</div>`; };
+  const hint = () => { if (judged) return; const h = cur().hint; $('#lh', box).innerHTML = `<div class="exp pop">💡 ${h ? md(txt(h)) : '仔細看上面的讀數，想想任務要你做到什麼。'}</div>`; };
   const setVal = (c, i, v) => { s[c.k] = v; const el = $(`[data-val="${i}"]`, box); if (el) el.textContent = fv(c); };
   box.oninput = e => { if (judged) return; const i = e.target.dataset.s; if (i === undefined) return; setVal(ctrls()[+i], i, +e.target.value); refresh(false); };
   box.onchange = e => { if (!judged && e.target.dataset.s !== undefined) acted(); };
@@ -479,7 +494,7 @@ function stepLab(box, x, done) {
     else if (b.dataset.c !== undefined) { const c = cs[+b.dataset.c]; s[c.k] = c.opts[+b.dataset.j][0]; }
     sfx.tap(); refresh(true); acted();
   };
-  if (window.__fast) window.__lab = {s, lab, mi: () => mi, act: acted, judge, judged: () => judged};
+  if (window.__fast) window.__lab = {s, lab, mi: () => mi, act: acted, judge, judged: () => judged, tries: () => tries};
   enter(); draw();
 }
 

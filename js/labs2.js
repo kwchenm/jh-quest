@@ -153,6 +153,7 @@ const FIVE = ['gz', 'xm', 'fz', 'nb', 'sh'];
 L.hi8b1 = {
   name: '通商口岸開關', intro: '這是清代中國的東南沿海。**點港口**可以切換 ⚓ 開放／🚫 關閉，**點香港**可以標記割讓。依照歷史把港口設定好！',
   init: () => ({ open: {}, hk: false }),
+  names: { hk: ['香港島', '香港島要標出來', '香港島不用標'] },
   view: s => svg(220, 210, '<rect width="220" height="210" class="sea"/><polygon points="0,0 158,0 150,22 166,42 184,72 182,90 172,110 160,128 146,146 122,160 104,168 110,180 92,190 60,200 0,210" class="land"/>' +
     '<ellipse cx="196" cy="150" rx="7" ry="16" class="land"/>' + T(196, 176, '臺灣', 'class="tk"') +
     Object.keys(PORTS).map(k => { const [n, x, y] = PORTS[k], o = !!s.open[k]; return `<g data-tap="${k}" class="pin${o ? ' on' : ''}"><circle cx="${x}" cy="${y}" r="13" class="hit"/>${T(x, y, o ? '⚓' : '🚫', 'font-size="13"')}${T(x - 24, y, n, 'class="plb"')}</g>`; }).join('') +
@@ -242,6 +243,7 @@ const NATO = ['us', 'uk', 'fr', 'wde', 'it'], WARSAW = ['ede', 'pl', 'su'];
 L.hi9b2 = {
   name: '冷戰陣營地圖', intro: '二戰後世界分成兩大陣營。**點國家幫它上色**：點一下是藍色（北約），兩下是紅色（華沙公約），三下取消。下面還可以拖動年份！',
   init: () => ({ y: 1970, c: {} }),
+  names: { c: '國家的顏色' },
   ctrl: [{ k: 'y', label: '年份', min: 1945, max: 1995 }],
   view: s => { const merged = s.y >= 1990; let g = '<rect width="300" height="175" class="sea"/>';
     Object.keys(CW).forEach(k => { if (merged && (k === 'wde' || k === 'ede')) return; const [n, x, y, w, h] = CW[k];

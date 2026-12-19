@@ -1,7 +1,8 @@
 /* 互動實驗室：動手調整 → 觀察變化 → 完成任務
    每個實驗以單元代號為 key。純邏輯（view 回傳字串），瀏覽器與 Node 都能載入測試。
    mission：{t 任務, set 進入時設定, ok 是否達成, say 說明, sol 正確答案（答錯時拿來公布）, hint 提示, why 答錯時的原因（可省略）}
-   孩子做好之後要按「確定作答」才判定，每個任務只有一次機會；判定後 s.judged = true，畫面可以顯示結果。 */
+   孩子做好之後要按「確定作答」才判定。每個任務有 3 次機會：前兩次答錯給漸進提示（LABNUDGE），第 3 次答錯才公布答案；
+   判定（答對或公布答案）後 s.judged = true，畫面可以顯示結果。 */
 (function (G) {
 'use strict';
 const L = G.LABS = {};
@@ -11,6 +12,80 @@ const svg = (w, h, inner) => `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.
 const T = (x, y, t, o = '') => `<text x="${x}" y="${y}" ${o}>${t}</text>`;
 const rc = (x, y, w, h, c, o = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="${c}" ${o}/>`;
 const M = (t, set, ok, say, sol, hint) => ({ t, set, ok, say, sol, hint });
+
+/* 答錯時的漸進提示（app.js 的 stepLab：第 1、2 次答錯時給，第 3 次答錯才公布答案）
+   拿「正確答案的樣子」（sol）和孩子現在的樣子比對，只指出真的要改的地方：
+   level 1 說哪裡不對，level 2 再說往哪個方向、差多少，但不直接說出答案。
+   沒有控制項的狀態用 lab.names 取名字：{鍵: 名稱} 或 {鍵: [名稱, 要變大時的提示, 要變小時的提示]}（布林值：[名稱, 要打開, 要關掉]）；
+   也可以在 lab 或任務上寫 nudge(s, level) 自己給提示（回傳空字串就改用自動比對）。 */
+const ctrlsOf = (lab, s) => typeof lab.ctrl === 'function' ? lab.ctrl(s) : (lab.ctrl || []);
+const isSet = o => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every(k => typeof o[k] === 'boolean' || o[k] === 0 || o[k] === 1);   // 圈選：{鍵: true/1}
+const isMap = o => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every(k => o[k] === undefined || o[k] === null || typeof o[k] !== 'object');   // 對應表：{鍵: 值}（例如國家 → 顏色）
+const trueKeys = o => Object.keys(o || {}).filter(k => o[k]).sort();
+const sameV = (a, b) => isSet(a) || isSet(b) ? trueKeys(a).join() === trueKeys(b).join() : JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+const cp = o => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
+G.LABNUDGE = (lab, s, level) => {
+  const m = lab.missions[s.mi || 0]; if (m.ok(s)) return '';
+  const own = m.nudge || lab.nudge, mine = own ? own(s, level) : ''; if (mine) return mine;
+  let t = cp(s); m.sol(t);                                   // 正確答案：盡量保留孩子其他的選擇
+  if (!m.ok(t)) { t = cp(s); if (m.set) m.set(t); m.sol(t); }
+  if (!m.ok(t)) return '';
+  const fix = (k, v) => { const u = cp(t); u[k] = cp(v); return !!m.ok(u); };
+  const diff = Object.keys(Object.assign({}, s, t)).filter(k => ['mi', 'judged', 'right'].indexOf(k) < 0 && !sameV(s[k], t[k]));
+  let need = diff.filter(k => !fix(k, s[k]));                // 這一項維持孩子的答案、其他照正確答案還是對的 → 這一項不用改
+  if (!need.length) need = diff;
+  const cs = ctrlsOf(lab, s).filter(c => c.type !== 'btn'), names = lab.names || {}, out = [];
+  const togs = need.filter(k => cs.some(c => c.k === k && c.type === 'toggle'));
+  need.forEach(k => {
+    const c = cs.filter(c => c.k === k)[0], a = s[k], b = t[k], nm = names[k], name = c ? c.label : Array.isArray(nm) ? nm[0] : nm;
+    if (c && c.type === 'toggle') {
+      if (level > 1) out.push(`「${c.label}」要${b ? '選' : '取消'}`);
+      else if (k === togs[0]) out.push(`有 ${togs.length} 個勾選要改`);
+      return;
+    }
+    if (c && c.type === 'choice') {                          // 第 2 次：縮小成兩個選項（正確的和另一個錯的），不直接說是哪一個
+      const B = c.opts.filter(o => o[0] === b)[0], no = c.opts.filter(o => o[0] !== a && o[0] !== b && !fix(k, o[0]));
+      if (level < 2) return out.push(`「${c.label}」選得不對`);
+      if (c.opts.length < 3) return out.push(`「${c.label}」要換另一個`);
+      if (!B || !no.length) return out.push(`「${c.label}」選得不對，再想想`);
+      const two = [B, no[0]].sort((p, q) => c.opts.indexOf(p) - c.opts.indexOf(q));
+      return out.push(`「${c.label}」是「${two[0][1]}」或「${two[1][1]}」其中一個`);
+    }
+    if (typeof a === 'number' && typeof b === 'number') {
+      const up = b > a;
+      if (!name) return out.push(level < 2 ? '有一個數字還不對' : `有一個數字要再${up ? '大' : '小'}一點`);
+      if (level < 2) return out.push(`「${name}」還不對`);
+      if (!c) return out.push(Array.isArray(nm) ? nm[up ? 1 : 2] : `「${name}」要再${up ? '大' : '小'}一點`);
+      const st = c.step || 1; let v = a, hit = null;          // 滑桿：從孩子的值往正確的方向找最近一個就會對的值，看看差多遠
+      for (let n = 0; n < 400 && (up ? v < c.max : v > c.min); n++) { v = +(v + (up ? st : -st)).toFixed(6); if (fix(k, v)) { hit = v; break; } }
+      const far = hit === null ? 0 : Math.abs(hit - a) / ((c.max - c.min) || 1);
+      return out.push(`「${c.label}」要再調${up ? '大' : '小'}一點（往${up ? '右' : '左'}）${far > 0.25 ? '，還差很多' : hit !== null && far <= 0.06 ? '，只差一點點' : ''}`);
+    }
+    if (typeof a === 'boolean' || typeof b === 'boolean') {
+      if (level < 2) return out.push(name ? `「${name}」還不對` : '有一個地方的選擇不對');
+      return out.push(Array.isArray(nm) ? nm[b ? 1 : 2] : name ? `「${name}」要${b ? '選' : '取消'}` : `有一個地方要${b ? '打開' : '關掉'}`);
+    }
+    if (typeof b === 'string') {
+      if (name) return out.push(level < 2 ? `「${name}」不對` : `「${name}」再換一個試試`);
+      return out.push(!a ? '還沒點到答案' : level < 2 ? '你點的不是答案，換一個點點看' : '還是不對：先讀讀剛才點的地方的說明，再想想任務要找的是哪一個');
+    }
+    if (Array.isArray(b)) {                                  // 有順序的（路線、排順序）：前幾步對、從第幾步開始要換
+      const A = Array.isArray(a) ? a : []; let i = 0; while (i < A.length && i < b.length && sameV(A[i], b[i])) i++;
+      if (i === A.length && A.length < b.length) return out.push(level < 2 ? '目前都對，但還沒做完' : `目前都對，還差 ${b.length - A.length} 步`);
+      if (i === b.length) return out.push(level < 2 ? '做太多了' : `前 ${b.length} 步就夠了，多做了 ${A.length - b.length} 步`);
+      return out.push(level < 2 ? '順序不對' : i ? `前 ${i} 步都對，從第 ${i + 1} 步開始要換` : '第 1 步就要換：先想想一開始應該是哪一個');
+    }
+    if (isSet(a) || isSet(b)) {                              // 圈選（可以選很多個）：多選、漏選各幾個
+      const A = trueKeys(a), B = trueKeys(b), extra = A.filter(x => B.indexOf(x) < 0).length, miss = B.filter(x => A.indexOf(x) < 0).length;
+      return out.push(level < 2 ? (extra && miss ? '有的選錯了，也有漏掉的' : extra ? '選太多了' : '還有漏掉的') : [extra ? `多選了 ${extra} 個` : '', miss ? `還少 ${miss} 個` : ''].filter(Boolean).join('、'));
+    }
+    if (isMap(a) || isMap(b)) {                              // 對應表：有幾個對錯
+      const n = Object.keys(Object.assign({}, a, b)).filter(x => !sameV((a || {})[x], (b || {})[x])).length, who = name ? `「${name}」` : '';
+      return out.push(level < 2 ? `${who}有的還不對` : `${who}有 ${n} 個不對`);
+    }
+  });
+  return out.filter((x, i) => x && out.indexOf(x) === i).slice(0, 3).join('；');
+};
 
 function plane(n, sz = 300) {
   const u = sz / (2 * n + 2), c = sz / 2, X = x => c + x * u, Y = y => c - y * u;
@@ -27,6 +102,7 @@ function plane(n, sz = 300) {
 L.ma7a1 = {
   name: '數線跳跳蛙', intro: '青蛙站在數線上。「加」就往右跳，「減」就往左跳。**點數線上的數字**（或按「◀ ▶」一格一格跳），讓青蛙跳到正確答案！',
   init: () => ({ start: 0, pos: 0 }),
+  names: { pos: ['青蛙的位置', '青蛙要再往右跳', '青蛙要再往左跳'] },
   ctrl: [{ type: 'btn', label: '◀ 往左跳 1 格', run: s => { s.pos = Math.max(-10, s.pos - 1); } }, { type: 'btn', label: '往右跳 1 格 ▶', run: s => { s.pos = Math.min(10, s.pos + 1); } }],
   view: s => {                                     // 每個刻度從上到下整條都是熱區；刻度數字 .tn 至少 16px，手機上單數錯開到第二排（.alt）
     let g = '<line x1="10" y1="58" x2="330" y2="58" class="ax"/>';
@@ -49,6 +125,8 @@ const eq = s => `${s.a > 1 ? s.a : ''}x${s.b > 0 ? ' + ' + s.b : s.b < 0 ? ' −
 L.ma7a2 = {
   name: '天平解方程式', intro: '每個 📦 裡面都裝著 **x** 個砝碼。兩邊做「一樣的事」，天平就不會倒。想辦法讓左邊**只剩 1 個 📦**，就知道 x 是多少！',
   init: () => ({ a: 2, b: 3, c: 11, msg: '' }),
+  nudge: (s, lv) => s.b !== 0 ? (lv < 2 ? '左邊除了箱子，還有別的東西要先消掉' : `左邊還有 ${Math.abs(s.b)} 個${s.b > 0 ? '砝碼 🟡：兩邊一起「拿走 1」' : '氣球 🎈：兩邊一起「加上 1」'}，做到左邊只剩箱子`)
+    : s.a !== 1 ? (lv < 2 ? '左邊只剩箱子了，接下來要讓箱子只剩 1 個' : `左邊有 ${s.a} 個箱子：按「兩邊平分」，兩邊都分成 ${s.a} 份`) : '',
   ctrl: [
     { type: 'btn', label: '兩邊各拿走 1', run: s => { s.msg = ''; s.b--; s.c--; } },
     { type: 'btn', label: '兩邊各加上 1', run: s => { s.msg = ''; s.b++; s.c++; } },
@@ -68,6 +146,7 @@ const QN = (x, y) => x > 0 && y > 0 ? '一' : x < 0 && y > 0 ? '二' : x < 0 && 
 L.ma7b1 = {
   name: '星圖定位', intro: '坐標 **(x, y)**：先看橫的 x，再看直的 y。**點格子**把衛星 🛰️ 放到指定的位置！',
   init: () => ({ x: 0, y: 0, tx: 3, ty: 2 }),
+  names: { x: ['衛星的左右位置', '衛星要再往右移', '衛星要再往左移'], y: ['衛星的上下位置', '衛星要再往上移', '衛星要再往下移'] },
   view: s => { const p = plane(5); let g = p.g + T(p.X(3), p.Y(4.5), '第一象限', 'class="q"') + T(p.X(-3), p.Y(4.5), '第二象限', 'class="q"') + T(p.X(-3), p.Y(-4.5), '第三象限', 'class="q"') + T(p.X(3), p.Y(-4.5), '第四象限', 'class="q"');
     for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) g += `<circle cx="${p.X(i)}" cy="${p.Y(j)}" r="${p.u / 2}" class="hit" data-tap="${i},${j}"/>`;
     return svg(300, 300, g + T(p.X(s.x), p.Y(s.y), '🛰️', 'font-size="20" pointer-events="none"')); },
@@ -195,6 +274,7 @@ const roll = (s, k) => { for (let i = 0; i < k; i++) { const r = Math.floor(Math
 L.ma9b2 = {
   name: '骰子大數據', intro: '擲一次骰子很難猜，但擲很多很多次會發生什麼事？按按鈕擲擲看！',
   init: () => ({ c: [0, 0, 0, 0, 0, 0], n: 0, last: -1 }),
+  names: { n: ['擲的次數', '擲的次數還不夠，要再多擲幾次', '擲太多次了'] },
   ctrl: [{ type: 'btn', label: '🎲 擲 1 次', run: s => roll(s, 1) }, { type: 'btn', label: '擲 10 次', run: s => roll(s, 10) }, { type: 'btn', label: '擲 100 次', run: s => roll(s, 100) }],
   view: s => { const mx = Math.max(1, ...s.c); let g = '';
     for (let i = 0; i < 6; i++) { const h = s.c[i] / mx * 100; g += rc(18 + i * 40, 122 - h, 28, h, 'fillA') + T(32 + i * 40, 114 - h, s.c[i], 'class="tk"') + T(32 + i * 40, 138, '⚀⚁⚂⚃⚄⚅'[i], 'font-size="20"'); }
@@ -239,6 +319,7 @@ const PHC = ['#d32f2f', '#e53935', '#f4511e', '#fb8c00', '#fdd835', '#c0ca33', '
 L.pc8b1 = {
   name: '酸鹼調色燒杯', intro: '燒杯裡加了指示劑，顏色會隨 pH 值改變。試著加酸、加鹼，把溶液調成指定的 pH！',
   init: () => ({ ph: 2 }),
+  names: { ph: ['pH 值', 'pH 要再大一點（加鹼）', 'pH 要再小一點（加酸）'] },
   ctrl: [{ type: 'btn', label: '🧴 加鹼（pH +1）', run: s => { s.ph = Math.min(14, s.ph + 1); } }, { type: 'btn', label: '🍋 加酸（pH −1）', run: s => { s.ph = Math.max(0, s.ph - 1); } }],
   view: s => { let g = `<path d="M70 20 V60 L40 150 Q38 160 50 160 H170 Q182 160 180 150 L150 60 V20" class="glass"/><path d="M62 90 L44 148 Q43 154 50 154 H170 Q177 154 176 148 L158 90 Z" fill="${PHC[s.ph]}"/>`;
     for (let i = 0; i < 15; i++) g += `<rect x="${8 + i * 14}" y="176" width="14" height="12" fill="${PHC[i]}"/>`;
@@ -281,6 +362,10 @@ L.pc9a1 = {
 L.pc9a2 = {
   name: '燈泡電路板', intro: '兩個燈泡有兩種接法。**點燈泡**可以把它拆下來或裝回去，看看另一個燈泡還亮不亮！',
   init: () => ({ mode: 's', b1: true, b2: true }),
+  nudge: (s, lv) => { const want = ['s', 'p', 'p'][s.mi || 0], out = [];
+    if (s.mode !== want) out.push(lv < 2 ? '「接法」不對' : s.mi === 2 ? '「接法」不對：想想哪一種接法，每個燈泡都拿到完整的電壓' : `「接法」要選「${want === 's' ? '串聯' : '並聯'}」`);
+    if (s.mi === 2 ? !(s.b1 && s.b2) : s.b1 === s.b2) out.push(lv < 2 ? '燈泡的數量不對' : s.mi === 2 ? '燈泡要全部裝回去' : s.b1 ? '要拆掉其中「一個」燈泡' : '兩個都拆掉了，裝回其中一個');
+    return out.join('；'); },
   ctrl: [{ type: 'choice', k: 'mode', label: '接法', opts: [['s', '串聯'], ['p', '並聯']] }],
   view: s => { const on1 = s.mode === 's' ? s.b1 && s.b2 : s.b1, on2 = s.mode === 's' ? s.b1 && s.b2 : s.b2;
     const bulb = (id, x, y, ok, lit) => `<g data-tap="${id}" class="tapz"><circle cx="${x}" cy="${y}" r="22" class="hit"/><circle cx="${x}" cy="${y}" r="15" class="${!ok ? 'boff' : lit ? (s.mode === 's' ? 'bdim' : 'bon') : 'bdark'}"/>${T(x, y, ok ? '💡' : '✕', 'font-size="14" pointer-events="none"')}</g>`;
@@ -695,6 +780,7 @@ const put = c => s => { if (!s.a) s.a = c; else if (!s.b) s.b = c; else { s.a = 
 L.ch8b1 = {
   name: '造字熔爐', intro: '古人用幾種方法造字。把兩個部件丟進熔爐，看看能合出什麼字、屬於哪一種造字法！',
   init: () => ({ a: '', b: '' }),
+  names: { a: '左邊的部件', b: '右邊的部件' },
   ctrl: ['氵', '工', '可', '日', '月', '人', '木'].map(c => ({ type: 'btn', label: c, run: put(c) })).concat([{ type: 'btn', label: '清空', run: s => { s.a = ''; s.b = ''; } }]),
   view: s => { const r = s.a && s.b ? combo(s) : null; return `<div class="forge"><span class="fs">${s.a || '？'}</span>＋<span class="fs">${s.b || '？'}</span>＝<span class="fr ${r ? 'ok' : ''}">${r ? r[0] : s.a && s.b ? '✕' : '？'}</span></div>` + (r ? `<p class="labnote"><b>${r[1]}字</b>：${r[2]}</p>` : s.a && s.b ? '<p class="labnote">這兩個合不出字，換一組試試。</p>' : ''); },
   missions: [

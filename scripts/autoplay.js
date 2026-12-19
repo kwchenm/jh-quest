@@ -61,8 +61,23 @@ async function playOne(uid, part = 'all', wrong = false) {
       if ($('.lab')) {
         seen.add('lab'); const h = window.__lab;
         if (h.judged()) continue;
-        if (!once('lab')) h.lab.missions[h.mi()].sol(h.s);            // 答錯模式：第一個任務不照解法做就按確定
-        h.act(); h.judge(); if (!$('#sc #nx')) return { uid, err: '實驗室按了確定作答，卻沒有停下來說明' };
+        if (once('lab')) {                                             // 答錯模式：第一個任務先答錯，檢查漸進提示；一半的星球連錯 3 次（公布答案），另一半第 2 次改對
+          const three = [...uid].reduce((a, c) => a + c.charCodeAt(0), 0) % 2 === 0, m = h.lab.missions[h.mi()];
+          for (let k = 1; k <= (three ? 3 : 1); k++) {
+            if (m.ok(h.s)) return { uid, err: '實驗室任務一開始就是對的，沒辦法測答錯' };
+            h.act(); h.judge(); const f = tx($('#lf'));
+            if (k < 3) {
+              if (h.judged() || $('#sc #nx')) return { uid, err: `實驗室第 ${k} 次答錯就結束了（應該還能再試）` };
+              if (!/還不對|還是不對/.test(f) || !/提示|哪裡不對/.test(f) || /undefined|NaN|null/.test(f)) return { uid, err: `實驗室第 ${k} 次答錯沒有好的提示：${f.slice(0, 80)}` };
+              if (!$('#lok') || !$('#lok').disabled) return { uid, err: '實驗室答錯後，沒改一改就能再按確定' };
+              wrongSeen++;
+            } else if (!h.judged() || !$('#sc #nx') || !/正確答案/.test(f)) return { uid, err: '實驗室答錯 3 次後沒有公布答案' };
+          }
+          continue;
+        }
+        h.lab.missions[h.mi()].sol(h.s); h.act(); h.judge();
+        if (!$('#sc #nx')) return { uid, err: '實驗室按了確定作答，卻沒有停下來說明' };
+        if (h.tries() > 1 && !/改對了/.test(tx($('#lf')))) return { uid, err: '實驗室改對了，卻沒有顯示「改對了」' };
         continue;
       }
       if ($('.chk')) {                                                // 快問：選 → 確定
