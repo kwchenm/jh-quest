@@ -156,9 +156,20 @@ function earn(x, xp, coins = 0) {
 /* 每日任務獎勵「學會」：完成今日 10 分鐘（或段考當天的 10 分鐘）、答對 5 題到期的複習題、點亮或精熟 1 個章節。每項 +30 ✨，三項全完成再送 1 個護盾 */
 const QUESTS = [['t10', '完成今日 10 分鐘', 1], ['rev', '複習 5 題到期錯題', 5], ['lit', '點亮或精熟 1 個新章節', 1]];
 function daily() { const p = P(); if (p.daily.d !== today()) p.daily = {d: today(), t10: 0, rev: 0, lit: 0, got: {}}; return p.daily; }
+/* 每日遊戲目標（habit.js 的 GOALS）：每天輪替一個，第一次用到時才抽、存在 daily.goal（當天不再改變）。完成 +30 ✨，和三項學習任務分開，不影響護盾 */
+const canUp = p => RPG.MOD_KEYS.some(k => RPG.check(p, 'mod', k).ok) || Object.keys(RPG.PASSIVES).some(k => RPG.check(p, 'pas', k).ok);
+function goalNow(d) {
+  d = d || daily();
+  if (!HABIT.GOALS.some(g => g[0] === d.goal)) { const p = P(); d.goal = HABIT.goalOf(d.d, [RPG.has(p.rpg.lv, 'ult') ? 'ult' : '', canUp(p) ? 'up' : ''].filter(Boolean)); save(); }
+  return HABIT.GOALS.filter(g => g[0] === d.goal)[0];
+}
+const goalHTML = (d, cls) => { const g = goalNow(d), x = Math.min(d[g[0]] || 0, g[2]);
+  return `<span class="${cls} goal ${d.got.goal ? 'ok' : ''}">${d.got.goal ? '✅' : '🎮'} 遊戲目標：${esc(g[1])}（${x}/${g[2]}）</span>`; };
 function bump(k, n = 1) {
   const d = daily(), p = P(); d[k] = (d[k] || 0) + n;
   QUESTS.forEach(([q, name, need]) => { if (q === k && d[k] >= need && !d.got[q]) { d.got[q] = 1; p.coins += 30; later(() => toast('🎁 每日任務完成：' + name + '　+30 ✨'), 1000); } });
+  const g = goalNow(d);
+  if (g[0] === k && d[k] >= g[2] && !d.got.goal) { d.got.goal = 1; p.coins += 30; later(() => toast('🎮 今日遊戲目標完成：' + g[1] + '　+30 ✨'), 1400); }
   if (QUESTS.every(([q]) => d.got[q]) && !d.got.all) {
     d.got.all = 1;
     if (p.shields < HABIT.MAX_SHIELDS) { p.shields++; later(() => toast('🛡️ 今天三項任務全完成！送你 1 個連續天數護盾'), 1800); }
@@ -228,7 +239,7 @@ function heroHTML() {
 }
 function questHTML() {
   const d = daily();
-  return `<div class="quests"><b>今日任務</b>${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '🎯'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div>`;
+  return `<div class="quests"><b>今日任務</b>${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '🎯'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}${goalHTML(d, 'qst')}</div>`;
 }
 const gradeChips = () => '<div class="chips">' + GRADES.map(([g, n]) => `<button class="chip ${DB.grade === g ? 'on' : ''}" data-grade="${g}">${n}</button>`).join('') + '</div>';
 function fly(box, target, cb) {
@@ -257,7 +268,7 @@ function viewHome() {
   app.innerHTML = heroHTML() +
     (nx ? `<a class="cont" href="#/u/${nx.id}" style="--c:${subj(nx.sid).color}">${planet(nx)}<span class="ct2"><small>${stars(nx.id) ? '繼續點亮' : '下一站'}・${esc(subj(nx.sid).name)}星系</small><b>${esc(nx.t)}</b></span><span class="go">▶</span></a>` : '') +
     t10Card() + backupHTML() +
-    `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b><span class="mute sm">　每項 +30 ✨・三項全完成送 1 個護盾</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div></details>
+    `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b>　🎮 <b>${d.got.goal ? 1 : 0} / 1</b><span class="mute sm">　每項 +30 ✨・三項學習任務全完成送 1 個護盾・遊戲目標每天換</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}${goalHTML(d, 'qst')}</div></details>
     <h1>星際航圖</h1>` + gradeChips() + `<div class="space gal" id="sp">${nodes}<div class="ship">${p.ship}</div></div>
     <div class="row c">${examPill()}<a class="btn ghost" href="#/report">📊 家長週報</a><a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
   const sp = $('#sp'), at = () => $(`[data-sid="${DB.last || ''}"] .gorb`, sp) || $('.gorb', sp);
@@ -1107,7 +1118,7 @@ function battle(box, cfg, done) {
   };
   const strike = (q, aim) => {                     // 答對的這一擊：傷害、光束、命中特效、浮動傷害數字
     let crit, mul = 1, eff = [], perfect = false;
-    if (FIGHT) { const h = RPG.hit(S, st, q.sid, aim ? aim.roll : Math.random(), aim); mul = h.mul; crit = h.crit; perfect = h.perfect; eff = h.fx; st.dealt += mul; }   // 傷害＝火力 ×（爆擊倍率）×（被動、大招加成），規則在 js/rpg.js
+    if (FIGHT) { const h = RPG.hit(S, st, q.sid, aim ? aim.roll : Math.random(), aim); mul = h.mul; crit = h.crit; perfect = h.perfect; eff = h.fx; st.dealt += mul; if (crit) bump('crit'); }   // 傷害＝火力 ×（爆擊倍率）×（被動、大招加成），規則在 js/rpg.js
     else { st.combo++; crit = st.combo >= 3; }
     st.maxCombo = Math.max(st.maxCombo, st.combo);
     crit && FIGHT ? sfx.crit() : sfx.zap(); fx('beam', crit && FIGHT ? 'crit' : 'fire');
@@ -1205,6 +1216,7 @@ function battle(box, cfg, done) {
     if (t.id === 'sk4') {                           // ⚡ 艦船大招（規則在 js/rpg.js 的 useUlt）
       if (aiming || st.fin || st.hearts <= 0) return;
       const u = RPG.useUlt(S, st, K); if (!u.ok) { toast(u.why); return hud(); }
+      bump('ult');                                  // 每日遊戲目標：發動大招
       if (u.kind === 'laser') { sfx.laser(); fx('beam', 'laser'); fx('foe', 'hit'); fx('hpn', 'tick'); pop('🔆 雷射齊射 −' + Math.round(u.dmg * 100), 'ult'); rageCheck(); }
       else { sfx.ok(); fx('beam', 'over'); if (u.heal) pop('❤️ +1', 'heal'); toast(`🛡️ 護盾過載！${u.heal ? '愛心 +1，' : ''}下一題答對傷害 ×${u.mul}`); }
       save(); return hud();
@@ -1715,7 +1727,7 @@ function bindHangar(p) {
   $$('[data-tab]').forEach(b => { b.onclick = () => { meTab = b.dataset.tab; sfx.tap(); history.replaceState(null, '', '#/me/' + meTab); viewMe(); }; });
   $$('[data-up]').forEach(b => { b.onclick = () => {          // 機庫升級：技能點＋星塵＋星核（規則在 js/rpg.js）
     const [kind, key] = b.dataset.up.split(':'), r = RPG.upgrade(p, kind, key); if (!r.ok) return toast(r.why);
-    save(); sfx.win(); FLASH = b.dataset.up;
+    bump('up'); save(); sfx.win(); FLASH = b.dataset.up;          // bump：每日遊戲目標「機庫升級」
     toast(`⬆ ${kind === 'mod' ? RPG.MODS[key].name : subjName(key) + '「' + RPG.PASSIVES[key].name + '」'} 升到 Lv.${kind === 'mod' ? p.rpg.mods[key] : p.rpg.passives[key]}！`);
     viewMe(); FLASH = ''; const el = $('.modc.flash'); if (el && el.scrollIntoView) el.scrollIntoView({block: 'center'}); }; });
   const h = $('.hangar'); if (h) h.onclick = e => { const b = e.target.closest('.shipb'); if (!b) return; const s = b.dataset.ship, cost = +b.dataset.cost;

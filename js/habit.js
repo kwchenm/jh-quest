@@ -49,5 +49,21 @@ function titleOf(n) { let t = TITLES[0], next = null;
 const RARITY = [['common', '普通', '⚪'], ['rare', '稀有', '🔵'], ['epic', '史詩', '🟣'], ['legend', '傳說', '🟡']];
 const rarityOf = roll => RARITY[roll < 50 ? 0 : roll < 80 ? 1 : roll < 95 ? 2 : 3];    // roll：0～99（由章節 id 算出，固定不變）
 
-G.HABIT = {MAX_SHIELDS, SHIELD_COST, streak, trend, biasOf, targetLv, TITLES, titleOf, RARITY, rarityOf};
+/* 每日遊戲目標：每天輪替一個，和三項學習任務分開算（完成 +30 ✨，不影響護盾），把「學」和戰鬥、升級連在一起。
+   [鍵, 名稱, 需要次數, 條件]：鍵就是每日任務 daily 裡的計數（app.js 的 bump(鍵)）。
+   條件 'ult'：已經解鎖 ⚡ 大招才抽得到；'up'：現在就有能升級的模組或被動才抽得到；空字串：都抽得到。 */
+const GOALS = [
+  ['crit', '在 Boss 戰打出 3 次爆擊', 3, ''],
+  ['ult', '戰鬥中發動 1 次 ⚡ 艦船大招', 1, 'ult'],
+  ['game', '完成 2 次實驗室或試煉', 2, ''],
+  ['up', '在機庫升級 1 次模組或被動技能', 1, 'up'],
+  ['boss', '打倒 1 隻迷霧獸（守護者、復仇戰也算）', 1, '']
+];
+// 依日期輪替：同一天一定是同一個，相鄰兩天不會重複（可以抽的目標沒變的話）。can：現在符合條件的鍵，例如 ['ult', 'up']
+function goalOf(day, can) {
+  const pool = GOALS.filter(g => !g[3] || (can || []).indexOf(g[3]) >= 0), n = Math.round(Date.parse(day + 'T00:00:00Z') / 864e5) || 0;
+  return pool[((n % pool.length) + pool.length) % pool.length][0];
+}
+
+G.HABIT = {MAX_SHIELDS, SHIELD_COST, streak, trend, biasOf, targetLv, TITLES, titleOf, RARITY, rarityOf, GOALS, goalOf};
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -397,6 +397,7 @@ details.quests{display:block; margin-bottom:6px}
 details.quests summary{list-style:none; cursor:pointer; display:inline-block; background:var(--card); border:1px solid var(--line); border-radius:99px; padding:6px 14px}
 details.quests summary::-webkit-details-marker{display:none}
 details.quests summary b{color:var(--acc)}
+.qst.goal{border-style:dashed; border-color:#a78bfa} .qst.goal.ok{border-style:solid}   /* 每日遊戲目標（每天換） */
 .qlist{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
 
 /* 登艦引導 */

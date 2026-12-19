@@ -364,10 +364,13 @@ window.__rpgOne = async () => {
     chk(!!$('.shipb .sst'), '機庫的太空船卡片沒有顯示屬性');
     // 3) 機庫升級：主砲火力、數學被動、能量護盾
     location.hash = '#/me/mod'; await sleep(200);
+    me().daily = {d: new Date().toLocaleDateString('sv'), got: {}, goal: 'up'};   // 今天的遊戲目標設成「機庫升級」：升級一次就完成（+30 ✨），之後不會再發
     chk($$('.modc').length === 13, `機庫「升級」應該有 4 個模組＋9 個被動，實際 ${$$('.modc').length} 張`);
     chk(tx($('[data-card="mod:atk"] .mba')).startsWith('火力 100 → 105'), '主砲火力卡片沒有寫「火力 100 → 105」：' + tx($('[data-card="mod:atk"] .mba')).slice(0, 30));
     $('[data-up="mod:atk"]').click(); await sleep(150);
-    chk(me().rpg.mods.atk === 1 && me().rpg.sp === 4 && me().coins === 480, `升級主砲火力後應該是 Lv.1、技能點 4、星塵 480，實際 Lv.${me().rpg.mods.atk}、${me().rpg.sp}、${me().coins}`);
+    chk(me().rpg.mods.atk === 1 && me().rpg.sp === 4 && me().coins === 510, `升級主砲火力後應該是 Lv.1、技能點 4、星塵 480＋遊戲目標 30＝510，實際 Lv.${me().rpg.mods.atk}、${me().rpg.sp}、${me().coins}`);
+    chk(me().daily.got.goal === 1 && me().daily.up === 1, '在機庫升級後，今天的遊戲目標「機庫升級」應該完成');
+    me().coins = me().coins - 30;                                    // 扣回遊戲目標的獎勵，後面的花費檢查照舊
     chk(tx($('[data-card="mod:atk"] .mba')).startsWith('火力 105 → 110'), '升級後卡片沒有變成「火力 105 → 110」');
     chk(!!$('.modc.flash'), '剛升級的卡片沒有閃一下');
     $('[data-up="pas:math"]').click(); await sleep(150);
@@ -463,8 +466,11 @@ window.__actionOne = async () => {
     // 2) ⚡ 艦船大招：雷射齊射、狂暴階段
     const hpA = hpOf(tx($('#hpn')));
     chk(!$('#sk4').disabled && /發動/.test(tx($('#sk4'))), '答對 3 題（每題充能 45%）大招應該充滿：' + tx($('#sk4')));
+    chk((me().daily.crit || 0) >= 1, 'Boss 戰的爆擊應該記進今天的遊戲目標進度（daily.crit）');
+    me().daily = Object.assign(me().daily, {d: new Date().toLocaleDateString('sv'), got: {}, goal: 'ult', ult: 0});   // 今天的遊戲目標設成「發動大招」
     $('#sk4').click(); await sleep(60);
     chk(lastPop() === '🔆 雷射齊射 −200' && hpOf(tx($('#hpn'))) === hpA - 200, '雷射齊射應該打掉 25%（−200）：' + lastPop() + ' ' + tx($('#hpn')));
+    chk(me().daily.got.goal === 1 && me().daily.ult === 1, '發動大招後，今天的遊戲目標「發動大招」應該完成');
     chk($('#bt').classList.contains('rage') && !$('#rbn').hidden && /狂暴階段/.test(tx($('#rbn'))), 'HP 降到一半以下應該進入狂暴階段（變色＋橫幅）');
     for (let i = 0; i < 16 && !$('.result'); i++) {
       if ($('#sc #nx')) { $('#sc #nx').click(); await sleep(80); continue; }
