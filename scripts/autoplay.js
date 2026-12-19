@@ -61,8 +61,23 @@ async function playOne(uid, part = 'all', wrong = false) {
       if ($('.lab')) {
         seen.add('lab'); const h = window.__lab;
         if (h.judged()) continue;
-        if (!once('lab')) h.lab.missions[h.mi()].sol(h.s);            // 答錯模式：第一個任務不照解法做就按確定
-        h.act(); h.judge(); if (!$('#sc #nx')) return { uid, err: '實驗室按了確定作答，卻沒有停下來說明' };
+        if (once('lab')) {                                             // 答錯模式：第一個任務先答錯，檢查漸進提示；一半的星球連錯 3 次（公布答案），另一半第 2 次改對
+          const three = [...uid].reduce((a, c) => a + c.charCodeAt(0), 0) % 2 === 0, m = h.lab.missions[h.mi()];
+          for (let k = 1; k <= (three ? 3 : 1); k++) {
+            if (m.ok(h.s)) return { uid, err: '實驗室任務一開始就是對的，沒辦法測答錯' };
+            h.act(); h.judge(); const f = tx($('#lf'));
+            if (k < 3) {
+              if (h.judged() || $('#sc #nx')) return { uid, err: `實驗室第 ${k} 次答錯就結束了（應該還能再試）` };
+              if (!/還不對|還是不對/.test(f) || !/提示|哪裡不對/.test(f) || /undefined|NaN|null/.test(f)) return { uid, err: `實驗室第 ${k} 次答錯沒有好的提示：${f.slice(0, 80)}` };
+              if (!$('#lok') || !$('#lok').disabled) return { uid, err: '實驗室答錯後，沒改一改就能再按確定' };
+              wrongSeen++;
+            } else if (!h.judged() || !$('#sc #nx') || !/正確答案/.test(f)) return { uid, err: '實驗室答錯 3 次後沒有公布答案' };
+          }
+          continue;
+        }
+        h.lab.missions[h.mi()].sol(h.s); h.act(); h.judge();
+        if (!$('#sc #nx')) return { uid, err: '實驗室按了確定作答，卻沒有停下來說明' };
+        if (h.tries() > 1 && !/改對了/.test(tx($('#lf')))) return { uid, err: '實驗室改對了，卻沒有顯示「改對了」' };
         continue;
       }
       if ($('.chk')) {                                                // 快問：選 → 確定
@@ -349,10 +364,13 @@ window.__rpgOne = async () => {
     chk(!!$('.shipb .sst'), '機庫的太空船卡片沒有顯示屬性');
     // 3) 機庫升級：主砲火力、數學被動、能量護盾
     location.hash = '#/me/mod'; await sleep(200);
+    me().daily = {d: new Date().toLocaleDateString('sv'), got: {}, goal: 'up'};   // 今天的遊戲目標設成「機庫升級」：升級一次就完成（+30 ✨），之後不會再發
     chk($$('.modc').length === 13, `機庫「升級」應該有 4 個模組＋9 個被動，實際 ${$$('.modc').length} 張`);
     chk(tx($('[data-card="mod:atk"] .mba')).startsWith('火力 100 → 105'), '主砲火力卡片沒有寫「火力 100 → 105」：' + tx($('[data-card="mod:atk"] .mba')).slice(0, 30));
     $('[data-up="mod:atk"]').click(); await sleep(150);
-    chk(me().rpg.mods.atk === 1 && me().rpg.sp === 4 && me().coins === 480, `升級主砲火力後應該是 Lv.1、技能點 4、星塵 480，實際 Lv.${me().rpg.mods.atk}、${me().rpg.sp}、${me().coins}`);
+    chk(me().rpg.mods.atk === 1 && me().rpg.sp === 4 && me().coins === 510, `升級主砲火力後應該是 Lv.1、技能點 4、星塵 480＋遊戲目標 30＝510，實際 Lv.${me().rpg.mods.atk}、${me().rpg.sp}、${me().coins}`);
+    chk(me().daily.got.goal === 1 && me().daily.up === 1, '在機庫升級後，今天的遊戲目標「機庫升級」應該完成');
+    me().coins = me().coins - 30;                                    // 扣回遊戲目標的獎勵，後面的花費檢查照舊
     chk(tx($('[data-card="mod:atk"] .mba')).startsWith('火力 105 → 110'), '升級後卡片沒有變成「火力 105 → 110」');
     chk(!!$('.modc.flash'), '剛升級的卡片沒有閃一下');
     $('[data-up="pas:math"]').click(); await sleep(150);
@@ -448,8 +466,11 @@ window.__actionOne = async () => {
     // 2) ⚡ 艦船大招：雷射齊射、狂暴階段
     const hpA = hpOf(tx($('#hpn')));
     chk(!$('#sk4').disabled && /發動/.test(tx($('#sk4'))), '答對 3 題（每題充能 45%）大招應該充滿：' + tx($('#sk4')));
+    chk((me().daily.crit || 0) >= 1, 'Boss 戰的爆擊應該記進今天的遊戲目標進度（daily.crit）');
+    me().daily = Object.assign(me().daily, {d: new Date().toLocaleDateString('sv'), got: {}, goal: 'ult', ult: 0});   // 今天的遊戲目標設成「發動大招」
     $('#sk4').click(); await sleep(60);
     chk(lastPop() === '🔆 雷射齊射 −200' && hpOf(tx($('#hpn'))) === hpA - 200, '雷射齊射應該打掉 25%（−200）：' + lastPop() + ' ' + tx($('#hpn')));
+    chk(me().daily.got.goal === 1 && me().daily.ult === 1, '發動大招後，今天的遊戲目標「發動大招」應該完成');
     chk($('#bt').classList.contains('rage') && !$('#rbn').hidden && /狂暴階段/.test(tx($('#rbn'))), 'HP 降到一半以下應該進入狂暴階段（變色＋橫幅）');
     for (let i = 0; i < 16 && !$('.result'); i++) {
       if ($('#sc #nx')) { $('#sc #nx').click(); await sleep(80); continue; }
@@ -512,6 +533,66 @@ window.__actionOne = async () => {
     window.__fast = false; location.hash = '#/';
   }
   return {ok: !errs.length, errs};
+};
+// 版面檢查：在目前的視窗大小下，主要畫面不能出現整頁橫向捲動、超出畫面的元素、被裁切的文字；
+// 實驗室：91 個實驗室的每個任務（開始時、完成後）SVG 文字不能超出圖邊、刻度數字（.tn）不能重疊、元件不能超出卡片。
+// 用法：把視窗調成手機（375 寬）、平板（768）、寬螢幕（1920）各跑一次 await __layoutOne()
+window.__layoutOne = async () => {
+  const errs = [], fast0 = window.__fast, DBm = () => window.__db(); if (!DBm().cur) return {ok: false, errs: ['請先建立使用者']};
+  window.__fast = true;
+  const go = async h => { location.hash = '#/'; await sleep(40); location.hash = h; await sleep(280); };
+  const scroller = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+  const ownText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const name = e => e.tagName.toLowerCase() + (e.getAttribute('class') ? '.' + e.getAttribute('class').split(' ')[0] : '');
+  const pageCheck = n => {
+    const W = innerWidth, sw = document.documentElement.scrollWidth;
+    if (sw > W + 1) errs.push(`${n}：整頁可以橫向捲動（${sw} > ${W}）`);
+    const out = $$('main *').filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > W + 1 || r.left < -1) && !scroller(e) && getComputedStyle(e).position !== 'fixed'; });
+    if (out.length) errs.push(`${n}：${out.length} 個元素超出畫面，例如 ${out.slice(0, 3).map(name).join('、')}`);
+    const cut = $$('main *').filter(e => { if (!ownText(e)) return false; const cs = getComputedStyle(e);
+      return (/hidden|clip/.test(cs.overflowX) && e.scrollWidth > e.clientWidth + 1) || (/hidden|clip/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1); });
+    if (cut.length) errs.push(`${n}：${cut.length} 段文字被裁切，例如 ${cut.slice(0, 3).map(e => '「' + tx(e).slice(0, 14) + '」').join('、')}`);
+  };
+  const toLab = async uid => { await go('#/play/' + uid + '/e'); for (let i = 0; i < 14 && !$('.lab'); i++) { const b = $('#dn') || $('#ds'); if (b) b.click(); await sleep(90); } };
+  try {
+    for (const [n, h] of [['首頁', '#/'], ['星系', '#/s/math'], ['星球', '#/u/ma7a1'], ['我的', '#/me'], ['機庫升級', '#/me/mod'], ['錯題', '#/wrong'], ['圖鑑', '#/codex'],
+      ['章節複習', '#/review'], ['家長週報', '#/report'], ['段考倒數', '#/exam'], ['迷霧突襲', '#/sprint'], ['雙人對戰', '#/duel']]) { await go(h); pageCheck(n); }
+    await toLab('ma7a1'); pageCheck('實驗室');
+    await go('#/play/ma7b1/g'); pageCheck('試煉開場'); if ($('#rgo')) { $('#rgo').click(); await sleep(150); pageCheck('試煉：隕石攔截'); }
+    await go('#/play/hi7a1/g'); if ($('#rgo')) { $('#rgo').click(); await sleep(150); pageCheck('試煉：時間軸'); }
+    await go('#/play/ma7a1/b'); if ($('#bgo')) { $('#bgo').click(); await sleep(200); } pageCheck('Boss 戰');
+    // 每個實驗室：直接把各任務的畫面畫進同一個 .labview（和 stepLab 一樣算出 --u）
+    await toLab('ma7a1'); const lv = $('.labview');
+    if (!lv) errs.push('找不到實驗室畫面');
+    else {
+      const ps = getComputedStyle(lv), cw = lv.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
+      for (const id of Object.keys(window.LABS)) {
+        const lab = window.LABS[id];
+        lab.missions.forEach((m, mi) => {
+          const s = lab.init(); s.mi = mi; if (m.set) m.set(s);
+          ['開始', '完成'].forEach(ph => {
+            if (ph === '完成') { m.sol(s); s.judged = true; s.right = true; }
+            lv.innerHTML = lab.view(s);
+            const g = lv.querySelector('svg'), vb = g && g.viewBox && g.viewBox.baseVal, bad = [];
+            if (vb && vb.width) {
+              const r = g.getBoundingClientRect(), k = Math.min(r.width / vb.width, r.height / vb.height); lv.style.setProperty('--u', (1 / k).toFixed(3));
+              g.querySelectorAll('text').forEach(t => { if (!t.textContent.trim()) return; let b; try { b = t.getBBox(); } catch (e) { return; }
+                const tr = getComputedStyle(t).transform, dy = tr && tr !== 'none' ? new DOMMatrix(tr).f : 0;
+                if (b.x < -2 || b.y + dy < -2 || b.x + b.width > vb.width + 2 || b.y + dy + b.height > vb.height + 2) bad.push(`「${t.textContent.slice(0, 10)}」超出圖邊`); });
+              const tn = [...g.querySelectorAll('.tn')].map(t => t.getBoundingClientRect());
+              for (let i = 0; i < tn.length; i++) for (let j = i + 1; j < tn.length; j++) { const A = tn[i], B = tn[j]; if (Math.abs(A.top - B.top) < 2 && A.left < B.right - 1 && B.left < A.right - 1) bad.push('刻度數字重疊'); }
+              if ([...g.querySelectorAll('.tn')].some(t => t.getBoundingClientRect().height && parseFloat(getComputedStyle(t).fontSize) * k < 15.5)) bad.push('刻度數字小於 16px');
+            }
+            const L = lv.getBoundingClientRect(), over = [...lv.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > L.right + 1 || r.left < L.left - 1); });
+            if (over.length) bad.push(`${over.length} 個元件超出卡片（${name(over[0])}）`);
+            if (ph === '開始' && cw > 0 && lv.querySelector('svg, [data-tap]') && [...lv.children].every(c => c.getBoundingClientRect().width < cw * 0.5)) bad.push('可以點的圖不到卡片寬度的一半');
+            if (bad.length) errs.push(`${id} 任務${mi + 1}（${ph}）：${[...new Set(bad)].join('、')}`);
+          });
+        });
+      }
+    }
+  } finally { window.__fast = fast0; location.hash = '#/'; }
+  return {ok: !errs.length, size: innerWidth + '×' + innerHeight, errs};
 };
 window.__autoAll = async (filter = () => true, opt = {}) => {
   const D = await load(); window.__auto = { done: false, bad: [], n: 0, kinds: {}, checked: 0, wrongSeen: 0 };

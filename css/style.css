@@ -176,9 +176,13 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 .mis{background:#3a2d06; border:1px solid var(--acc); border-radius:12px; padding:10px 12px; font-weight:700; margin:8px 0}
 .mis b{color:var(--acc)}
 .labview{background:#0b1026aa; border:1px solid var(--line); border-radius:14px; padding:10px; display:grid; justify-items:center; align-content:center; gap:6px; min-height:110px}
-.labview svg{width:100%; max-width:340px; height:auto; touch-action:manipulation; user-select:none}
+.labview svg{width:100%; height:auto; max-height:min(62vh, 700px); touch-action:manipulation; user-select:none}   /* 互動圖佔滿卡片寬度；太高的圖用畫面高度限制，不會超出螢幕 */
 .labview text{fill:#eef1ff; font-size:12px; text-anchor:middle; dominant-baseline:middle; font-family:inherit}
 .labview .tk{font-size:9px; fill:#a9b2dc} .labview .q{font-size:10px; fill:#6b76ad}
+/* 刻度數字（.tn）：不管圖縮得多小，畫面上至少 16px（--u＝每 1px 對應幾個 SVG 單位，由 stepLab 依實際大小算出）；手機上太密的數線把一半的數字錯開到下一排（.alt） */
+.labview .tn{font-size:max(9px, calc(16px * var(--u, 1))); fill:#c7cff5; font-weight:600}
+.labview .tn.tx{dominant-baseline:hanging} .labview .tn.ty{text-anchor:end}
+@media (max-width:560px){ .labview .tn.alt{transform:translateY(1.15em)} .labview .flg{transform:translateY(calc(23px * var(--u, 1)))} }
 .labview .plb{font-size:10px; fill:#fff; paint-order:stroke; stroke:#0b1026; stroke-width:3px}
 .labview [data-tap]{cursor:pointer}
 .gl{stroke:#2a3468; stroke-width:1} .ax{stroke:#a9b2dc; stroke-width:1.5}
@@ -217,10 +221,12 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 .meter{width:100%; max-width:320px; height:12px; background:#0008; border-radius:99px; overflow:hidden} .meter i{display:block; height:100%; background:linear-gradient(90deg,var(--ok),var(--acc)); transition:width .2s}
 .pun{border-collapse:separate; border-spacing:6px; width:auto} .pun th{color:var(--acc); font-size:1.2rem; border:0; text-align:center} .pun td{width:74px; height:66px; text-align:center; border-radius:12px; border:0; font-weight:800} .pun td.d{background:#4c1d95} .pun td.r{background:#475569}
 .eco{display:flex; align-items:center; justify-content:center; gap:4px; width:100%; flex-wrap:wrap} .ec{display:grid; justify-items:center; min-width:62px} .ec small{color:var(--mute)} .ec.gone{opacity:.5} .ea{color:var(--mute)}
-.mach{text-align:center; width:100%} .mout{font-size:1.35rem; font-weight:600; background:#0b1026; border:2px solid var(--line); border-radius:14px; padding:14px 10px} .mout b{color:var(--acc); text-decoration:underline} .mnote{margin-top:6px; color:var(--mute); font-size:.92rem} .mnote b{color:var(--acc)}
+.mach{text-align:center; width:100%; min-width:0; max-width:100%} .mach .mout{overflow-wrap:anywhere} .mout{font-size:1.35rem; font-weight:600; background:#0b1026; border:2px solid var(--line); border-radius:14px; padding:14px 10px} .mout b{color:var(--acc); text-decoration:underline} .mnote{margin-top:6px; color:var(--mute); font-size:.92rem} .mnote b{color:var(--acc)}
 .typo{font-size:1.5rem; line-height:2; text-align:center} .typo span{display:inline-block; padding:0 2px; border-radius:6px; cursor:pointer} .typo span:hover{background:#ffffff22} .typo .fix{color:var(--ok); background:#14532d; cursor:default}
 .forge{font-size:2rem; display:flex; align-items:center; gap:8px} .fs,.fr{display:grid; place-items:center; width:58px; height:58px; border-radius:14px; background:#0b1026; border:2px dashed var(--line)} .fr{border-style:solid} .fr.ok{border-color:var(--ok); background:#14532d; animation:pop .3s}
-.poem{width:100%; max-width:280px} .pt{color:var(--mute); text-align:center; font-size:.9rem; margin-bottom:4px}
+.poem{width:100%; max-width:280px}
+/* 平板與寬螢幕：詩句、包裝標示這類「點選」元件跟著卡片放大（每一行都至少 44px 高） */
+@media (min-width:641px){ .labview .poem{max-width:560px} .labview .pl2{font-size:1.6rem; min-height:52px} .labview .pkg{max-width:600px; gap:12px; font-size:1.15rem} .labview .pk{min-height:56px; display:flex; align-items:center; justify-content:center} } .pt{color:var(--mute); text-align:center; font-size:.9rem; margin-bottom:4px}
 .pl2{display:flex; align-items:center; gap:10px; font-size:1.3rem; letter-spacing:.25em; padding:5px 10px; border-radius:10px; border:2px solid transparent; cursor:pointer}
 .pl2 i{font-style:normal; font-size:.75rem; color:var(--mute); letter-spacing:0; width:1em} .pl2 b{color:var(--acc)} .pl2:hover{background:#ffffff11} .pl2.on{border-color:var(--acc); background:#4b3c0a}
 
@@ -279,6 +285,8 @@ h1{font-size:1.5rem; margin:.2em 0 .4em} h2{font-size:1.15rem; margin:1.2em 0 .5
 .me{font-size:1.8rem} .combo{color:var(--acc); font-weight:800}
 .skills{margin-left:auto; display:flex; gap:6px; flex-wrap:wrap}
 .skb{background:var(--card2); border:1px solid var(--line); border-radius:99px; padding:5px 12px; font-size:.85rem} .skb:disabled{opacity:.4}
+.skb .skn{display:block; font-size:.68rem; line-height:1.15; color:#fde68a; font-weight:600}   /* 掃描不能用的原因（僅限四選一…） */
+.skb.why:disabled{opacity:.85; border-style:dashed}
 .qbox{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:16px; font-size:1.1rem; font-weight:600; white-space:pre-wrap}
 .qtag{display:inline-block; font-size:.78rem; font-weight:500; color:var(--mute); border:1px solid var(--line); border-radius:99px; padding:1px 10px; margin-bottom:6px}
 .opts{display:grid; gap:10px; margin-top:12px}
@@ -371,6 +379,7 @@ td,th{padding:6px 8px; border-bottom:1px solid var(--line); text-align:left}
 @media (max-width:640px){
   h1{font-size:1.25rem} .qbox{font-size:1.02rem}
   .node{width:94%} .pl{width:56px; height:56px; font-size:1.5rem} .pl.big{width:76px; height:76px; font-size:2rem}
+  .path{padding-left:12px; padding-right:12px}   /* 點亮的星球有光環（比星球寬 24%），留一點邊才不會超出螢幕 */
   .gorb{width:66px; height:66px; font-size:1.8rem}
   .bks.n3{grid-template-columns:1fr} .sky{height:210px}
   .dsides{grid-template-columns:1fr} .dside.a{transform:rotate(180deg)}
@@ -388,6 +397,7 @@ details.quests{display:block; margin-bottom:6px}
 details.quests summary{list-style:none; cursor:pointer; display:inline-block; background:var(--card); border:1px solid var(--line); border-radius:99px; padding:6px 14px}
 details.quests summary::-webkit-details-marker{display:none}
 details.quests summary b{color:var(--acc)}
+.qst.goal{border-style:dashed; border-color:#a78bfa} .qst.goal.ok{border-style:solid}   /* 每日遊戲目標（每天換） */
 .qlist{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
 
 /* 登艦引導 */
@@ -526,6 +536,10 @@ a.chip{display:inline-flex; align-items:center; gap:4px}
 .wtag.w2{background:#4b3c0a; color:#fde68a} .wtag.w3{background:#5b1a2a; color:#fecdd3}
 .ust{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:2px 0 4px}
 details.chf{margin:2px 0 14px}
+/* 「我的」頁收摺區塊（詳細數據、設定）：整條標題都可以點，至少 48px 高 */
+details.fold{margin:18px 0 6px} details.fold summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-height:48px; padding:10px 16px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-weight:700}
+details.fold summary::-webkit-details-marker{display:none} details.fold summary::after{content:'▸ 展開'; margin-left:auto; color:var(--mute); font-size:.85rem; font-weight:600}
+details.fold[open] summary{border-color:var(--acc); margin-bottom:10px} details.fold[open] summary::after{content:'▾ 收起'} details.fold summary .sm{font-weight:600}
 details.chf summary{cursor:pointer; display:inline-block; background:var(--card); border:1px solid var(--line); border-radius:99px; padding:6px 14px}
 details.chf summary b{color:var(--acc)}
 details.chf[open] summary{border-color:var(--acc)}
@@ -666,6 +680,9 @@ details.chf[open] summary{border-color:var(--acc)}
   .rpt{grid-template-columns:repeat(4,1fr)}
   .hangar{display:grid; grid-template-columns:repeat(4,1fr)}
 }
+/* 寬螢幕：減少左右留白，遊戲卡片（實驗室、試煉、Boss 戰、作答）跟著放大 */
+@media (min-width:1100px){ main{max-width:1240px} .stage,.quiz{max-width:960px} .duel{max-width:1160px} }
+@media (min-width:1500px){ main{max-width:1380px} .stage,.quiz{max-width:1080px} .duel{max-width:1300px} }
 /* 減少動態效果：系統設定，或在「我的」頁開啟 */
 body.calm *{animation-duration:.01s!important; animation-iteration-count:1!important; transition:none!important}
 

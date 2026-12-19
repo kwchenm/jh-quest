@@ -1,5 +1,5 @@
 // 學習習慣邏輯（js/habit.js）的測試：node scripts/test-habit.mjs
-// 涵蓋：連續天數與護盾、進步幅度、自適應難度、稱號、稀有度
+// 涵蓋：連續天數與護盾、進步幅度、自適應難度、稱號、稀有度、每日遊戲目標
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -55,6 +55,20 @@ eq(H.titleOf(60).name, '傳說艦長', '60 章');
 
 // 稀有度
 eq([0, 49, 50, 79, 80, 94, 95, 99].map(r => H.rarityOf(r)[1]), ['普通', '普通', '稀有', '稀有', '史詩', '史詩', '傳說', '傳說'], '稀有度分界');
+
+// 每日遊戲目標：格式、同一天固定、相鄰兩天不重複、有條件的目標要符合條件才抽得到
+eq(H.GOALS.every(g => g.length === 4 && typeof g[0] === 'string' && g[1] && g[2] > 0 && ['', 'ult', 'up'].includes(g[3])), true, '遊戲目標格式');
+eq(new Set(H.GOALS.map(g => g[0])).size, H.GOALS.length, '遊戲目標的鍵不重複');
+eq(H.goalOf(T, ['ult', 'up']), H.goalOf(T, ['ult', 'up']), '同一天固定同一個目標');
+const days = [...Array(30)].map((_, i) => sb.SRS.addDays(T, i));
+for (const can of [[], ['ult'], ['up'], ['ult', 'up']]) {
+  const gs = days.map(d => H.goalOf(d, can));
+  eq(gs.every((g, i) => !i || g !== gs[i - 1]), true, `相鄰兩天不重複（條件 ${can.join('、') || '無'}）`);
+  eq(gs.every(g => { const c = H.GOALS.find(x => x[0] === g)[3]; return !c || can.includes(c); }), true, `沒解鎖的目標抽不到（條件 ${can.join('、') || '無'}）`);
+  eq([...new Set(gs)].length, H.GOALS.filter(x => !x[3] || can.includes(x[3])).length, `30 天內每個能抽的目標都會輪到（條件 ${can.join('、') || '無'}）`);
+}
+eq(days.map(d => H.goalOf(d, [])).includes('ult'), false, '還沒解鎖大招：不會抽到「發動大招」');
+eq(days.map(d => H.goalOf(d, [])).includes('up'), false, '沒有能升級的東西：不會抽到「機庫升級」');
 
 if (fails) { console.error(`\n${fails} / ${n} 項失敗`); process.exit(1); }
 console.log(`OK：學習習慣 ${n} 項測試全部通過。`);

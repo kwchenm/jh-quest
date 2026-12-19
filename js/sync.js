@@ -40,7 +40,9 @@ function mergeProfile(a, b) {
   o.at = {...(b.at || {}), ...(a.at || {})};
   o.daily = (a.daily && b.daily && a.daily.d === b.daily.d) ? (() => {
     const g = {...a.daily.got, ...b.daily.got}, r = {d: a.daily.d, got: g};
-    ['t10', 'rev', 'lit', 'right', 'boss', 'game', 'dadWin'].forEach(k => { r[k] = mx(a.daily[k], b.daily[k]); }); return r; })()
+    ['t10', 'rev', 'lit', 'right', 'boss', 'game', 'dadWin', 'ult', 'up', 'crit'].forEach(k => { r[k] = mx(a.daily[k], b.daily[k]); });
+    if (a.daily.goal || b.daily.goal) r.goal = a.daily.goal || b.daily.goal;   // 今天的遊戲目標（同一天兩邊抽到的通常一樣）
+    return r; })()
     : ((a.daily && a.daily.d) >= ((b.daily && b.daily.d) || '') ? a.daily : b.daily) || {d: ''};
   o.ust = {...(b.ust || {})};
   Object.keys(a.ust || {}).forEach(u => { const x = a.ust[u], y = o.ust[u]; if (!y || (x.n || 0) >= (y.n || 0)) o.ust[u] = x; });

@@ -52,7 +52,10 @@ eq(M.miss.x, [1, 2, 0], '錯誤選項次數逐格取大');
 eq(M.mast, {bi7a3: '2026-12-05', ma7a1: '2026-11-30'}, '精熟日期取較早的，不會被收回');
 eq(M.hist.ma7a1, {'2026-12-14': [5, 4]}, '每日作答取較大值');
 eq(M.log['2026-12-14'], {n: 5, right: 4, mins: 9}, '每日練習紀錄逐欄取大');
-eq(M.daily, {d: '2026-12-14', t10: 1, rev: 2, lit: 0, right: 0, boss: 0, game: 0, dadWin: 0, got: {rev: 1, t10: 1}}, '同一天的每日任務合併');
+eq(M.daily, {d: '2026-12-14', t10: 1, rev: 2, lit: 0, right: 0, boss: 0, game: 0, dadWin: 0, ult: 0, up: 0, crit: 0, got: {rev: 1, t10: 1}}, '同一天的每日任務合併');
+{ const D = (o, x) => S.mergeProfile({...A, daily: {d: '2026-12-14', got: {}, ...o}}, {...B, daily: {d: '2026-12-14', got: {}, ...x}}).daily;
+  const g = D({goal: 'crit', crit: 2}, {crit: 1, got: {goal: 1}});
+  eq([g.goal, g.crit, g.got.goal], ['crit', 2, 1], '同一天的遊戲目標：目標保留、進度取大、完成紀錄保留'); }
 eq(M.rewards.list.map(r => r.name).sort(), ['冰淇淋', '電影'], '獎勵清單取聯集');
 eq(M.rewards.log.length, 2, '兌換紀錄取聯集並按日期排序');
 eq(M.rewards.log[0].d, '2026-12-11', '兌換紀錄新的在前');

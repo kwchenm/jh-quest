@@ -156,9 +156,20 @@ function earn(x, xp, coins = 0) {
 /* 每日任務獎勵「學會」：完成今日 10 分鐘（或段考當天的 10 分鐘）、答對 5 題到期的複習題、點亮或精熟 1 個章節。每項 +30 ✨，三項全完成再送 1 個護盾 */
 const QUESTS = [['t10', '完成今日 10 分鐘', 1], ['rev', '複習 5 題到期錯題', 5], ['lit', '點亮或精熟 1 個新章節', 1]];
 function daily() { const p = P(); if (p.daily.d !== today()) p.daily = {d: today(), t10: 0, rev: 0, lit: 0, got: {}}; return p.daily; }
+/* 每日遊戲目標（habit.js 的 GOALS）：每天輪替一個，第一次用到時才抽、存在 daily.goal（當天不再改變）。完成 +30 ✨，和三項學習任務分開，不影響護盾 */
+const canUp = p => RPG.MOD_KEYS.some(k => RPG.check(p, 'mod', k).ok) || Object.keys(RPG.PASSIVES).some(k => RPG.check(p, 'pas', k).ok);
+function goalNow(d) {
+  d = d || daily();
+  if (!HABIT.GOALS.some(g => g[0] === d.goal)) { const p = P(); d.goal = HABIT.goalOf(d.d, [RPG.has(p.rpg.lv, 'ult') ? 'ult' : '', canUp(p) ? 'up' : ''].filter(Boolean)); save(); }
+  return HABIT.GOALS.filter(g => g[0] === d.goal)[0];
+}
+const goalHTML = (d, cls) => { const g = goalNow(d), x = Math.min(d[g[0]] || 0, g[2]);
+  return `<span class="${cls} goal ${d.got.goal ? 'ok' : ''}">${d.got.goal ? '✅' : '🎮'} 遊戲目標：${esc(g[1])}（${x}/${g[2]}）</span>`; };
 function bump(k, n = 1) {
   const d = daily(), p = P(); d[k] = (d[k] || 0) + n;
   QUESTS.forEach(([q, name, need]) => { if (q === k && d[k] >= need && !d.got[q]) { d.got[q] = 1; p.coins += 30; later(() => toast('🎁 每日任務完成：' + name + '　+30 ✨'), 1000); } });
+  const g = goalNow(d);
+  if (g[0] === k && d[k] >= g[2] && !d.got.goal) { d.got.goal = 1; p.coins += 30; later(() => toast('🎮 今日遊戲目標完成：' + g[1] + '　+30 ✨'), 1400); }
   if (QUESTS.every(([q]) => d.got[q]) && !d.got.all) {
     d.got.all = 1;
     if (p.shields < HABIT.MAX_SHIELDS) { p.shields++; later(() => toast('🛡️ 今天三項任務全完成！送你 1 個連續天數護盾'), 1800); }
@@ -228,7 +239,7 @@ function heroHTML() {
 }
 function questHTML() {
   const d = daily();
-  return `<div class="quests"><b>今日任務</b>${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '🎯'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div>`;
+  return `<div class="quests"><b>今日任務</b>${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '🎯'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}${goalHTML(d, 'qst')}</div>`;
 }
 const gradeChips = () => '<div class="chips">' + GRADES.map(([g, n]) => `<button class="chip ${DB.grade === g ? 'on' : ''}" data-grade="${g}">${n}</button>`).join('') + '</div>';
 function fly(box, target, cb) {
@@ -257,7 +268,7 @@ function viewHome() {
   app.innerHTML = heroHTML() +
     (nx ? `<a class="cont" href="#/u/${nx.id}" style="--c:${subj(nx.sid).color}">${planet(nx)}<span class="ct2"><small>${stars(nx.id) ? '繼續點亮' : '下一站'}・${esc(subj(nx.sid).name)}星系</small><b>${esc(nx.t)}</b></span><span class="go">▶</span></a>` : '') +
     t10Card() + backupHTML() +
-    `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b><span class="mute sm">　每項 +30 ✨・三項全完成送 1 個護盾</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}</div></details>
+    `<details class="quests"><summary>🎯 今日任務 <b>${qd} / ${QUESTS.length}</b>　🎮 <b>${d.got.goal ? 1 : 0} / 1</b><span class="mute sm">　每項 +30 ✨・三項學習任務全完成送 1 個護盾・遊戲目標每天換</span></summary><div class="qlist">${QUESTS.map(([k, name, need]) => `<span class="qst ${d.got[k] ? 'ok' : ''}">${d.got[k] ? '✅' : '◻️'} ${name}（${Math.min(d[k] || 0, need)}/${need}）</span>`).join('')}${goalHTML(d, 'qst')}</div></details>
     <h1>星際航圖</h1>` + gradeChips() + `<div class="space gal" id="sp">${nodes}<div class="ship">${p.ship}</div></div>
     <div class="row c">${examPill()}<a class="btn ghost" href="#/report">📊 家長週報</a><a class="btn ghost" href="#/review">🎯 章節複習</a><a class="btn ghost" href="#/sprint">⏱ 迷霧突襲</a><a class="btn ghost" href="#/duel">⚔️ 雙人對戰</a></div>`;
   const sp = $('#sp'), at = () => $(`[data-sid="${DB.last || ''}"] .gorb`, sp) || $('.gorb', sp);
@@ -391,14 +402,14 @@ function stepDialog(box, x, done) {
   draw();
 }
 
-/* --- 步驟：實驗室（動手做 → 按「確定作答」才判定，每個任務只有一次機會） --- */
+/* --- 步驟：實驗室（動手做 → 按「確定作答」才判定；每個任務 3 次機會，前兩次答錯給漸進提示，第 3 次才公布答案） --- */
 function stepLab(box, x, done) {
-  const lab = LABS[x.u.id], s = lab.init(); let mi = 0, acts = 0, judged = false, missed = 0;
+  const lab = LABS[x.u.id], s = lab.init(), TRIES = 3; let mi = 0, acts = 0, judged = false, missed = 0, tries = 0;
   const cur = () => lab.missions[mi];
   const txt = v => typeof v === 'function' ? v(s) : v;
   const ctrls = () => typeof lab.ctrl === 'function' ? lab.ctrl(s) : (lab.ctrl || []);
   const fv = c => c.fmt ? c.fmt(s[c.k]) : s[c.k];
-  const enter = () => { acts = 0; judged = false; s.judged = false; s.right = false; s.mi = mi; if (cur().set) cur().set(s); };
+  const enter = () => { acts = 0; tries = 0; judged = false; s.judged = false; s.right = false; s.mi = mi; if (cur().set) cur().set(s); };
   const ctrlHTML = () => ctrls().map((c, i) => {
     if (c.type === 'btn') return `<button class="lbtn" data-b="${i}">${esc(c.label)}</button>`;
     if (c.type === 'toggle') return `<button class="lbtn tog ${s[c.k] ? 'on' : ''}" data-t="${i}" aria-pressed="${!!s[c.k]}">${s[c.k] ? '✅' : '⬜'} ${esc(c.label)}</button>`;
@@ -411,12 +422,27 @@ function stepLab(box, x, done) {
       ${mi === 0 ? say(x.s, lab.intro) : ''}
       <div class="mis" id="lm">🎯 ${md(cur().t)}</div>
       <div class="labview" id="lv">${lab.view(s)}</div><div class="reads" id="lr">${readHTML()}</div><div class="ctrls" id="lc">${ctrlHTML()}</div>
-      <div id="lf" aria-live="polite"></div>
+      <div id="lh" aria-live="polite"></div><div id="lf" aria-live="polite"></div>
       <div class="row c" id="la"><button class="btn ghost" id="lhint">💡 給我提示</button><button class="btn" id="lok" disabled>先動手做，再按確定</button></div>
-      <p class="mute sm c" id="lrule">做好之後按「確定作答」才會判定，每個任務只有一次機會。</p></div>`;
+      <p class="mute sm c" id="lrule">做好之後按「確定作答」才會判定。每個任務有 ${TRIES} 次機會：答錯會給提示，改一改再試。</p></div>`;
+    fit();
   };
-  const refresh = full => { $('#lv', box).innerHTML = lab.view(s); $('#lr', box).innerHTML = readHTML(); if (full) $('#lc', box).innerHTML = ctrlHTML(); };
-  const acted = () => { acts++; const b = $('#lok', box); if (b && b.disabled) { b.disabled = false; b.textContent = '確定作答 ✔'; } };
+  const fit = () => {                              // 刻度數字至少 16px：算出這張圖每 1px 等於幾個 SVG 單位（--u），CSS 用它放大 .tn
+    const v = $('#lv', box), g = v && $('svg', v), vb = g && g.viewBox && g.viewBox.baseVal; if (!vb || !vb.width) return;
+    const r = g.getBoundingClientRect(), k = Math.min(r.width / vb.width, r.height / vb.height); if (k > 0) v.style.setProperty('--u', (1 / k).toFixed(3));
+  };
+  const my = RUN, onResize = () => { if (my !== RUN) return removeEventListener('resize', onResize); fit(); };
+  addEventListener('resize', onResize);
+  const near = e => {                              // 點歪了：找 30px 內最近的可點目標（手機上刻度很密時也點得到）
+    const v = $('#lv', box); if (!lab.tap || !v || !v.contains(e.target) || !e.detail) return null;
+    let best = null, bd = 30;
+    $$('[data-tap]', v).forEach(el => { const r = el.getBoundingClientRect(); if (!r.width && !r.height) return;
+      const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+      if (d < bd) { bd = d; best = el; } });
+    return best;
+  };
+  const refresh = full => { $('#lv', box).innerHTML = lab.view(s); $('#lr', box).innerHTML = readHTML(); if (full) $('#lc', box).innerHTML = ctrlHTML(); fit(); };
+  const acted = () => { acts++; const b = $('#lok', box); if (b && b.disabled) { b.disabled = false; b.textContent = tries ? `再確定一次 ✔（還有 ${TRIES - tries} 次機會）` : '確定作答 ✔'; } };
   const mine = () => {                             // 孩子的答案（答錯時拿來對照）
     const c = ctrls().filter(c => c.type !== 'btn').map(c => c.type === 'toggle' ? (s[c.k] ? '✅' + c.label : '')
       : c.type === 'choice' ? `${c.label}：${(c.opts.find(o => o[0] === s[c.k]) || ['', s[c.k]])[1]}` : `${c.label}：${fv(c)}${c.unit || ''}`).filter(Boolean);
@@ -425,24 +451,39 @@ function stepLab(box, x, done) {
   const judge = () => {
     if (judged || !acts) return;
     const m = cur(), ok = !!m.ok(s);
+    if (!tries) { tally(x.u.id, ok); if (!ok) missed++; }   // 章節作答紀錄只記第一次作答（後來改對的不算，避免灌水精熟判定）
+    tries++;
+    if (!ok && tries < TRIES) return retry(m);
     let html;
-    if (ok) { sfx.ok(); html = `<b class="ok">✔ 答對了！</b><br>${md(txt(m.say))}`; }
+    if (ok) { sfx.ok(); html = `<b class="ok">${tries > 1 ? '✔ 改對了！' : '✔ 答對了！'}</b><br>${md(txt(m.say))}`; }
     else {
-      sfx.no(); missed++;
+      sfx.no();
       const my = mine(), why = m.why ? txt(m.why) : m.hint ? txt(m.hint) : '';
       if (m.set) m.set(s); m.sol(s);              // 公布正確答案：畫面換成正確的樣子
-      html = `<b class="no">✘ 這樣還不對。</b>${my ? `<br>你的答案：${my}` : ''}${why ? `<br>${m.why ? '原因' : '怎麼想'}：${md(why)}` : ''}<br><b>正確答案</b>（畫面已經換成正確的樣子）：${md(txt(m.say))}`;
+      html = `<b class="no">✘ ${TRIES} 次都還不對，來看正確答案。</b>${my ? `<br>你的答案：${my}` : ''}${why ? `<br>${m.why ? '原因' : '怎麼想'}：${md(why)}` : ''}<br><b>正確答案</b>（畫面已經換成正確的樣子）：${md(txt(m.say))}`;
     }
-    judged = true; s.judged = true; s.right = ok; tally(x.u.id, ok);
+    judged = true; s.judged = true; s.right = ok;
     refresh(true);
     $('.lab', box).classList.add('judged'); $('#lm', box).classList.add(ok ? 'done' : 'miss');
-    $('#lf', box).innerHTML = note(html, ok);
+    $('#lf', box).innerHTML = note(html, ok); $('#lh', box).innerHTML = '';
     $('#la', box).innerHTML = ''; const r = $('#lrule', box); if (r) r.remove();
     nextBtn($('#la', box), mi + 1 < lab.missions.length ? '下一個任務 →' : '完成實驗 🎉', !ok, next);
     const n = $('#nx', box); if (n && n.scrollIntoView && !window.__fast) n.scrollIntoView({behavior: 'smooth', block: 'center'});
   };
+  const retry = m => {                             // 答錯、還有機會：畫面不重設，給漸進提示（第 1 次：哪裡不對；第 2 次：往哪裡改），要先改一改才能再按確定
+    sfx.no(); acts = 0;
+    const my = mine(), h = m.hint ? txt(m.hint) : '';
+    let n = ''; try { n = window.LABNUDGE ? window.LABNUDGE(lab, s, tries) : ''; } catch (e) { n = ''; }
+    const tip = tries === 1 ? [h ? `💡 提示：${md(h)}` : '', n ? `👀 哪裡不對：${md(n)}` : ''].filter(Boolean)
+      : [`🧭 再提示：${md(n || h || '仔細看上面的讀數，想想任務要你做到什麼。')}`];
+    if (!tip.length) tip.push('💡 仔細看上面的讀數，想想任務要你做到什麼。');
+    $('#lf', box).innerHTML = note(`<b class="no">✘ ${tries === 1 ? '還不對，再試一次！' : '還是不對，再想想！'}</b>（還有 ${TRIES - tries} 次機會${TRIES - tries === 1 ? '，這是最後一次' : ''}）${my ? `<br>你的答案：${my}` : ''}<br>${tip.join('<br>')}`, false);
+    $('#lh', box).innerHTML = '';
+    const b = $('#lok', box); b.disabled = true; b.textContent = '先改一改，再按確定';
+    const f = $('#lf', box); if (f.scrollIntoView && !window.__fast) f.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  };
   const next = () => { if (++mi >= lab.missions.length) { earn(x, 15, missed ? 5 : 10); bump('game'); return done(); } enter(); draw(); window.scrollTo(0, 0); };
-  const hint = () => { if (judged) return; const h = cur().hint; $('#lf', box).innerHTML = `<div class="exp pop">💡 ${h ? md(txt(h)) : '仔細看上面的讀數，想想任務要你做到什麼。'}</div>`; };
+  const hint = () => { if (judged) return; const h = cur().hint; $('#lh', box).innerHTML = `<div class="exp pop">💡 ${h ? md(txt(h)) : '仔細看上面的讀數，想想任務要你做到什麼。'}</div>`; };
   const setVal = (c, i, v) => { s[c.k] = v; const el = $(`[data-val="${i}"]`, box); if (el) el.textContent = fv(c); };
   box.oninput = e => { if (judged) return; const i = e.target.dataset.s; if (i === undefined) return; setVal(ctrls()[+i], i, +e.target.value); refresh(false); };
   box.onchange = e => { if (!judged && e.target.dataset.s !== undefined) acted(); };
@@ -451,7 +492,7 @@ function stepLab(box, x, done) {
     if (t.closest('#lhint')) return hint();
     if (t.closest('#lok')) return judge();
     if (judged) return;
-    const tap = t.closest('[data-tap]');
+    const tap = t.closest('[data-tap]') || near(e);
     if (tap && lab.tap) { lab.tap(s, tap.dataset.tap); sfx.tap(); refresh(false); return acted(); }
     const nb = t.closest('.nud');
     if (nb) { const i = +nb.dataset.n, c = ctrls()[i], st = c.step || 1;
@@ -464,7 +505,7 @@ function stepLab(box, x, done) {
     else if (b.dataset.c !== undefined) { const c = cs[+b.dataset.c]; s[c.k] = c.opts[+b.dataset.j][0]; }
     sfx.tap(); refresh(true); acted();
   };
-  if (window.__fast) window.__lab = {s, lab, mi: () => mi, act: acted, judge, judged: () => judged};
+  if (window.__fast) window.__lab = {s, lab, mi: () => mi, act: acted, judge, judged: () => judged, tries: () => tries};
   enter(); draw();
 }
 
@@ -477,7 +518,7 @@ const setHTML = (q, fold) => { if (!q.set) return ''; const t = q.set;      // �
 const metaHTML = q => q.lv ? `<div class="qmeta"><span class="lvt lv${q.lv}">${'★'.repeat(q.lv)} ${LV[q.lv]}</span></div>` : '';
 const refHTML = q => { const r = (UNITS[q.uid] || {}).ref; if (!r) return '';
   const t = Object.keys(r).filter(k => k !== 'est').map(k => `${esc(k)} ${esc(r[k])}`).join('；');
-  return t ? `<div class="ref">📖 課本在哪裡：${t}${r.est ? '<small>（估計，待對照課本確認）</small>' : ''}</div>` : ''; };
+  return t ? `<div class="ref">📖 課本在哪裡：${t}</div>` : ''; };   // 資料檔的 est: true（出處還是估計值）照樣保留，只是不顯示在玩家畫面上
 const whyOf = (q, o) => o === q.right ? q.exp || '' : (q.whys || [])[q.wrongs.indexOf(o)] || '';
 const optsHTML = (opts, keys = 'ABCD') => `<div class="opts">${opts.map((o, i) => `<button class="opt" data-i="${i}" aria-pressed="false"><span class="k">${keys[i]}</span><span class="ot">${esc(o)}</span></button>`).join('')}</div>`;
 const CONFIRM = '<div class="row c cfrow"><button class="btn" id="cf" disabled>先選一個答案</button></div>';
@@ -1026,7 +1067,9 @@ function battle(box, cfg, done) {
     } else {
       st.hp = Math.max(0, 100 * (1 - st.dealt / K)); Q('#hp').style.width = st.hp + '%'; Q('#hpn').textContent = `HP ${Math.max(0, Math.round((K - st.dealt) * 100))} / ${K * 100}`;
       Q('#hearts').textContent = '❤️'.repeat(Math.max(0, st.hearts)) + '🖤'.repeat(Math.max(0, H - Math.max(0, st.hearts)));
-      Q('#sk1').textContent = '🔍 掃描 ×' + st.scan; Q('#sk1').disabled = !st.scan || locked;
+      const sk = Q('#sk1'), no = scanNo();          // 🔍 掃描：是非題、這題已經掃描過、選項已經最少時直接禁用，按鈕上寫出原因（不會「點了沒反應」）
+      sk.innerHTML = '🔍 掃描 ×' + st.scan + (no ? `<small class="skn">${no}</small>` : ''); sk.disabled = !st.scan || locked || !!no; sk.classList.toggle('why', !!no);
+      sk.title = cur && cur.tf ? '是非題只有「對／不對」兩個選項，不能用掃描刪掉選項（四選一的題目才能用）' : no ? no : '刪掉兩個錯誤選項';
       Q('#sk2').textContent = st.shieldOn ? '🛡️ 護盾啟動中' : '🛡️ 護盾 ×' + st.shield; Q('#sk2').disabled = !st.shield || st.shieldOn || aiming;
       const s3 = Q('#sk3'); if (s3) { s3.textContent = '❤️ 修復 ×' + st.heal; s3.disabled = !st.heal || st.hearts >= H || st.hearts <= 0 || aiming || st.fin; }
       const s4 = Q('#sk4');                        // ⚡ 艦船大招：答對會充能（充能核心模組加成），充滿 100% 才能發動
@@ -1040,6 +1083,8 @@ function battle(box, cfg, done) {
     }
     Q('#combo').textContent = st.combo > 1 ? '🔥 連擊 ×' + st.combo : '';
   };
+  const scanCut = () => cur && !cur.tf && !cur.scanned && cur.opts ? Math.min(2, cur.opts.filter(o => o !== cur.q.right).length - 1) : 0;   // 這題能刪掉幾個錯誤選項（至少留 1 個錯的）
+  const scanNo = () => !cur ? '' : cur.tf ? '僅限四選一' : cur.scanned ? '這題已掃描' : scanCut() <= 0 ? '選項已最少' : '';
   const fxe = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
   const fx = (id, cls) => fxe(Q('#' + id), cls);
   const pop = (t, cls = '') => { const d = document.createElement('span'); d.className = 'dmg ' + cls; d.textContent = t; d.style.setProperty('--dx', Math.round(Math.random() * 70 - 35) + 'px'); Q('#foe').appendChild(d); setTimeout(() => d.remove(), 1200); };
@@ -1073,7 +1118,7 @@ function battle(box, cfg, done) {
   };
   const strike = (q, aim) => {                     // 答對的這一擊：傷害、光束、命中特效、浮動傷害數字
     let crit, mul = 1, eff = [], perfect = false;
-    if (FIGHT) { const h = RPG.hit(S, st, q.sid, aim ? aim.roll : Math.random(), aim); mul = h.mul; crit = h.crit; perfect = h.perfect; eff = h.fx; st.dealt += mul; }   // 傷害＝火力 ×（爆擊倍率）×（被動、大招加成），規則在 js/rpg.js
+    if (FIGHT) { const h = RPG.hit(S, st, q.sid, aim ? aim.roll : Math.random(), aim); mul = h.mul; crit = h.crit; perfect = h.perfect; eff = h.fx; st.dealt += mul; if (crit) bump('crit'); }   // 傷害＝火力 ×（爆擊倍率）×（被動、大招加成），規則在 js/rpg.js
     else { st.combo++; crit = st.combo >= 3; }
     st.maxCombo = Math.max(st.maxCombo, st.combo);
     crit && FIGHT ? sfx.crit() : sfx.zap(); fx('beam', crit && FIGHT ? 'crit' : 'fire');
@@ -1161,15 +1206,17 @@ function battle(box, cfg, done) {
     const t = e.target.closest('button'); if (!t || over) return;
     if (t.id === 'cf') return answer();
     if (t.id === 'h30') return briefPop(cur.q.uid);
-    if (t.id === 'sk1') { if (locked || !st.scan) return; if (cur.tf) return toast('判斷題不能用掃描'); st.scan--; let n = 0;
-      shuffle($$('.opt', Q('#qa'))).forEach(b => { if (n < 2 && cur.opts[+b.dataset.i] !== cur.q.right) { n++; b.disabled = true; b.classList.add('gone');
-        if (cur.pick === b) { cur.pick = null; b.classList.remove('sel'); const cf = Q('#cf'); cf.disabled = true; cf.textContent = '先選一個答案'; } } });
+    if (t.id === 'sk1') { if (locked || !st.scan) return; const no = scanNo(); if (no) { toast('🔍 ' + no); return hud(); }
+      const n = scanCut(); st.scan--; cur.scanned = true;
+      shuffle($$('.opt', Q('#qa')).filter(b => !b.disabled && cur.opts[+b.dataset.i] !== cur.q.right)).slice(0, n).forEach(b => { b.disabled = true; b.classList.add('gone');
+        if (cur.pick === b) { cur.pick = null; b.classList.remove('sel'); const cf = Q('#cf'); cf.disabled = true; cf.textContent = '先選一個答案'; } });
       sfx.tap(); return hud(); }
     if (t.id === 'sk2') { if (!st.shield || st.shieldOn || aiming) return; st.shield--; st.shieldOn = true; sfx.tap(); return hud(); }
     if (t.id === 'sk3') { if (aiming || st.fin) return; if (RPG.useHeal(st)) { sfx.ok(); pop('❤️ +1', 'heal'); } return hud(); }
     if (t.id === 'sk4') {                           // ⚡ 艦船大招（規則在 js/rpg.js 的 useUlt）
       if (aiming || st.fin || st.hearts <= 0) return;
       const u = RPG.useUlt(S, st, K); if (!u.ok) { toast(u.why); return hud(); }
+      bump('ult');                                  // 每日遊戲目標：發動大招
       if (u.kind === 'laser') { sfx.laser(); fx('beam', 'laser'); fx('foe', 'hit'); fx('hpn', 'tick'); pop('🔆 雷射齊射 −' + Math.round(u.dmg * 100), 'ult'); rageCheck(); }
       else { sfx.ok(); fx('beam', 'over'); if (u.heal) pop('❤️ +1', 'heal'); toast(`🛡️ 護盾過載！${u.heal ? '愛心 +1，' : ''}下一題答對傷害 ×${u.mul}`); }
       save(); return hud();
@@ -1680,7 +1727,7 @@ function bindHangar(p) {
   $$('[data-tab]').forEach(b => { b.onclick = () => { meTab = b.dataset.tab; sfx.tap(); history.replaceState(null, '', '#/me/' + meTab); viewMe(); }; });
   $$('[data-up]').forEach(b => { b.onclick = () => {          // 機庫升級：技能點＋星塵＋星核（規則在 js/rpg.js）
     const [kind, key] = b.dataset.up.split(':'), r = RPG.upgrade(p, kind, key); if (!r.ok) return toast(r.why);
-    save(); sfx.win(); FLASH = b.dataset.up;
+    bump('up'); save(); sfx.win(); FLASH = b.dataset.up;          // bump：每日遊戲目標「機庫升級」
     toast(`⬆ ${kind === 'mod' ? RPG.MODS[key].name : subjName(key) + '「' + RPG.PASSIVES[key].name + '」'} 升到 Lv.${kind === 'mod' ? p.rpg.mods[key] : p.rpg.passives[key]}！`);
     viewMe(); FLASH = ''; const el = $('.modc.flash'); if (el && el.scrollIntoView) el.scrollIntoView({block: 'center'}); }; });
   const h = $('.hangar'); if (h) h.onclick = e => { const b = e.target.closest('.shipb'); if (!b) return; const s = b.dataset.ship, cost = +b.dataset.cost;
@@ -1782,6 +1829,8 @@ function bindRewards(p) {
   };
 }
 const SHIPS = Object.entries(RPG.SHIP_STATS).map(([e, s]) => [e, s.cost]);   // [emoji, 價格]：價格和屬性都在 js/rpg.js 的 SHIP_STATS
+const FOLD = {};                                  // 「我的」頁收摺區塊的開關（換文字大小、升級後重畫也保持原樣）
+const fold = (k, title, body) => `<details class="fold" data-fold="${k}" ${FOLD[k] ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
 function viewMe(tab) {
   if (['ship', 'mod', 'shield', 'title'].includes(tab)) meTab = tab;   // #/me/mod：直接打開機庫的「升級」
   const p = P();
@@ -1790,21 +1839,22 @@ function viewMe(tab) {
     const wr = Object.keys(p.wrong).filter(id => QS[id] && QS[id].sid === s.id).length, wk = s.units.filter(u => weak(u.id).lv === 3).length;
     return `<tr><td>${s.icon} ${esc(s.name)}</td><td>${lit} / ${s.units.length}</td><td>★ ${got} / ${s.units.length * 3}</td><td>${s.units.filter(u => isGold(u.id)).length ? '🏅 ' + s.units.filter(u => isGold(u.id)).length : '—'}</td><td>${wr}</td><td>${wk ? `<a href="#/review/${s.id}">🔴 ${wk} 章</a>` : '—'}</td></tr>`;
   }).join('');
-  app.innerHTML = heroHTML() + `<h1>我的進度</h1>
-    <div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>精熟</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
-    <div class="panel row"><span>累計練習 <b>${p.done}</b> 題・答對 <b>${p.right}</b>（${p.done ? Math.round(p.right / p.done * 100) : 0}%）</span><a class="btn ghost sm" href="#/report">📊 家長週報</a></div>
-    <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
-    <h2>🛠 機庫</h2>${hangarHTML(p)}
+  // 機庫放最上面（玩家最想看的）；詳細數據表格和設定收摺在後面
+  app.innerHTML = heroHTML() + `<h1>🛠 機庫與艦船升級</h1>${hangarHTML(p)}
     <h2>🎁 獎勵兌換</h2>${rewardsHTML(p)}
+    <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
+    ${fold('data', `📊 我的進度：各星系詳細數據<span class="mute sm">累計 ${p.done} 題</span>`, `<div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>精熟</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
+    <div class="panel row"><span>累計練習 <b>${p.done}</b> 題・答對 <b>${p.right}</b>（${p.done ? Math.round(p.right / p.done * 100) : 0}%）</span><a class="btn ghost sm" href="#/report">📊 家長週報</a></div>`)}
+    ${fold('set', '⚙️ 設定：文字大小、音量、震動、減少動態、教學', settingsHTML())}
     <h2>切換／新增使用者</h2><div class="panel row">
       <select id="who">${Object.keys(DB.profiles).map(n => `<option ${n === DB.cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <input type="text" id="nn" placeholder="新名字" maxlength="12"><button class="btn ghost" id="add">新增並切換</button></div>
     <h2>備份與還原</h2><div class="panel"><p class="mute sm">紀錄只存在這台裝置的瀏覽器裡。換裝置或清除瀏覽資料前，請先匯出備份。</p>
       <div class="row"><button class="btn ghost" id="exp">匯出備份檔</button><label class="btn ghost">匯入備份檔<input type="file" id="imp" accept=".json" hidden></label>
       <button class="btn danger" id="clr">清除「${esc(DB.cur)}」的紀錄</button></div></div>
-    ${settingsHTML()}
     <p class="mute sm">資料版本：${esc(META.updated || '')}・${Object.keys(UNITS).length} 顆星球・${Object.keys(LABS).length} 個實驗室・${Object.keys(QS).length} 題</p>`;
   bindHangar(p); bindRewards(p); bindSettings();
+  $$('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { FOLD[d.dataset.fold] = d.open; }));
   $('#who').onchange = e => { DB.cur = e.target.value; save(); viewMe(); };
   $('#add').onclick = () => { const n = $('#nn').value.trim(); if (!n) return; DB.cur = n; P(); save(); viewMe(); };
   $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB)], {type: 'application/json'})); a.download = '知識星航備份-' + today() + '.json'; a.click(); DB.bk = today(); save(); };
@@ -1832,7 +1882,7 @@ app.addEventListener('click', e => { if (e.target.closest('#bkl')) { DB.bk = tod
 
 function settingsHTML() {
   const s = DB.settings, F = [[90, '小'], [100, '中'], [115, '大'], [130, '特大']];
-  return `<h2>⚙️ 設定</h2><div class="panel setp">
+  return `<div class="panel setp">
     <div class="srow"><span class="mute">文字大小</span><div class="chips">${F.map(([v, n]) => `<button class="chip ${s.font === v ? 'on' : ''}" data-font="${v}" aria-pressed="${s.font === v}">${n}</button>`).join('')}</div></div>
     <div class="srow"><span class="mute">音量</span><input type="range" id="vol" min="0" max="100" step="5" value="${Math.round(s.vol * 100)}" aria-label="音量"><b id="volv">${Math.round(s.vol * 100)}%</b></div>
     <div class="srow"><span class="mute">震動回饋</span><button class="chip ${s.vib ? 'on' : ''}" data-tog="vib" aria-pressed="${s.vib}">${s.vib ? '開' : '關'}</button>
