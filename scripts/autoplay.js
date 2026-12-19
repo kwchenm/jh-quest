@@ -621,8 +621,10 @@ window.__counterOne = async () => {
   try {
     location.hash = '#/'; await sleep(300); document.body.classList.remove('playing');
     // 0) 本機（不是正式網站）：隱藏、不送請求
-    await C.init(); const abacus0 = performance.getEntriesByType('resource').filter(e => /abacus/.test(e.name)).length;
-    if (!chip.hidden || abacus0) bad(`本機不該顯示、也不該送請求（hidden=${chip.hidden}，請求 ${abacus0} 個）`);
+    const f0 = window.fetch; let sent = 0;              // 包一層 fetch，數有沒有送出計數服務的請求（init 會在這時候綁定 fetch）
+    window.fetch = function (u, ...a) { if (/abacus/.test(String(u))) sent++; return f0.call(window, u, ...a); };
+    try { await C.init(); } finally { window.fetch = f0; }
+    if (!chip.hidden || sent) bad(`本機不該顯示、也不該送請求（hidden=${chip.hidden}，送了 ${sent} 個請求）`);
     const h0 = Math.round(R(hd).height), t0 = tabH(), b0 = Math.round(R($('.brand')).height);
     const tab0 = R($('.tabs')), snd0 = R($('#snd')), mobile = W <= 640;
 

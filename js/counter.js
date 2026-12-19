@@ -3,7 +3,7 @@
    - 同一台裝置一天只算 1 次：localStorage 的 jhq-vc 記著最後一次算的日期。它不在存檔（jhq-v1）裡，也不會進備份。
    - 只送「某一天的計數器 +1」：不含姓名、學習紀錄、存檔；不帶 cookie、不帶來源網址。
    - 只在正式網站（HOST）計數；本機測試、別人複製去架的網站，不會送出任何請求。
-   - 任何失敗（沒網路、服務停了、被限流）都只是不顯示，不影響遊戲。
+   - 任何失敗（沒網路、服務停了、被限流）都只是不顯示，不影響遊戲。服務有時很慢：等最多 12 秒，失敗隔 5 秒再試 1 次。
    - 自己的裝置不想被算：用 ?nocount=1 開一次網站（?nocount=0 取消）。
    today、week 等純邏輯瀏覽器和 node 測試共用；init 負責畫面，只在頁面有 #vc 時才執行。 */
 (function (G) {
@@ -12,7 +12,8 @@ const HOST = 'kwchenm.github.io';                       // 只有這個網站才
 const API = 'https://abacus.jasoncameron.dev';
 const NS = 'cf1d01f258a3a562';                          // 計數器的名稱空間：亂數，不含專案名或人名
 const FLAG = 'jhq-vc';                                  // localStorage：最後一次算進去的日期；'off' ＝ 這台裝置不計
-const DAY = 864e5, TIMEOUT = 6000, WEEKDAYS = '日一二三四五六';
+const DAY = 864e5, WEEKDAYS = '日一二三四五六';
+const TIMEOUT = 12000, WEEK_TIMEOUT = 8000, RETRY = 5000;   // 免費服務有時很慢（實測 0.6～5 秒，偶爾卡住或回 500）：等久一點，失敗再試 1 次
 
 const dayKey = t => new Date((t == null ? Date.now() : t) + 8 * 36e5).toISOString().slice(0, 10);   // 台灣日期（UTC+8，台灣沒有夏令時間）
 const lastDays = (t, n) => Array.from({length: n}, (_, i) => dayKey(t - i * DAY));                   // 今天、昨天…，由新到舊
@@ -25,8 +26,8 @@ const label = (key, now) => {
 };
 
 /* 呼叫計數服務，回傳數字；任何失敗回 null。讀取（get）時那天還沒有人算過會是 404，當作 0。 */
-async function call(env, path) {
-  const ctl = env.AbortController ? new env.AbortController() : null, tm = ctl ? env.setTimeout(() => ctl.abort(), TIMEOUT) : 0;
+async function call(env, path, ms) {
+  const ctl = env.AbortController ? new env.AbortController() : null, tm = ctl ? env.setTimeout(() => ctl.abort(), ms || TIMEOUT) : 0;
   try {
     const r = await env.fetch(API + path, {referrerPolicy: 'no-referrer', credentials: 'omit', cache: 'no-store', signal: ctl ? ctl.signal : undefined});
     if (r.status === 404 && path.indexOf('/get/') === 0) return 0;
@@ -40,15 +41,17 @@ async function today(env) {
   if (env.host !== HOST) return null;
   const day = dayKey(env.now()), seen = env.store.get(FLAG), mine = seen !== 'off' && seen !== day;
   if (mine) env.store.set(FLAG, day);                   // 先記下來：同時開兩個分頁，也只算 1 次
-  const n = await call(env, (mine ? '/hit/' : '/get/') + (env.ns || NS) + '/' + day);
-  if (n === null) { if (mine) env.store.del(FLAG); return null; }   // 失敗了：不記，下次再試
+  const path = (mine ? '/hit/' : '/get/') + (env.ns || NS) + '/' + day;
+  let n = await call(env, path);
+  if (n === null && env.wait) { await env.wait(RETRY); n = await call(env, path); }   // 服務剛啟動或很慢：隔幾秒再試 1 次（標籤在這段時間都不顯示）
+  if (n === null) { if (mine) env.store.del(FLAG); return null; }   // 還是失敗：不記，下次打開再試
   return {day, n, counted: mine, off: seen === 'off'};
 }
 
 /* 最近 7 天（由新到舊）。known ＝ 已經知道的今天的數字，不用再讀一次。失敗的那天 n 是 null。 */
 function week(env, known) {
   const now = env.now(), keys = lastDays(now, 7);
-  return Promise.all(keys.map((k, i) => i === 0 && known != null ? known : call(env, '/get/' + (env.ns || NS) + '/' + k)))
+  return Promise.all(keys.map((k, i) => i === 0 && known != null ? known : call(env, '/get/' + (env.ns || NS) + '/' + k, WEEK_TIMEOUT)))
     .then(ns => keys.map((k, i) => ({key: k, label: label(k, now), n: ns[i]})));
 }
 
@@ -66,7 +69,7 @@ function browserEnv() {
   return {
     host: L.hostname, search: L.search, doc: G.document, now: Date.now,
     fetch: G.fetch ? G.fetch.bind(G) : null, AbortController: G.AbortController,
-    setTimeout: (f, ms) => G.setTimeout(f, ms), clearTimeout: id => G.clearTimeout(id),
+    setTimeout: (f, ms) => G.setTimeout(f, ms), clearTimeout: id => G.clearTimeout(id), wait: ms => new Promise(r => G.setTimeout(r, ms)),
     store: {   // localStorage 不能用（隱私模式、被關掉）時，只在這個頁面記著
       get: k => { try { return G.localStorage.getItem(k); } catch (e) { return mem[k] == null ? null : mem[k]; } },
       set: (k, v) => { try { G.localStorage.setItem(k, v); } catch (e) { mem[k] = v; } },

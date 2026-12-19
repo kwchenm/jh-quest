@@ -92,6 +92,24 @@ ok(/^https:\/\/[a-z0-9.-]+$/.test(C.API), '計數服務網址是 https、結尾�
   eq((await C.today(get404.env)).n, 0, '算過了、但伺服器沒有這天的資料：顯示 0');
 }
 
+// ---- 服務剛啟動或很慢：隔 5 秒再試 1 次（不會一直打）
+{
+  const waited = []; let calls = 0;
+  const flaky = mk({wait: async ms => { waited.push(ms); }, fetch: async () => { calls++; return calls === 1 ? res(500, {error: 'boom'}) : res(200, {value: 7}); }});
+  const r = await C.today(flaky.env);
+  eq([r.n, r.counted, calls, waited, flaky.store.m['jhq-vc']], [7, true, 2, [5000], '2026-12-19'], '第一次失敗：隔 5 秒再試，成功就算 1 次、記下日期');
+  let c2 = 0; const dead = mk({wait: async () => {}, fetch: async () => { c2++; throw new Error('offline'); }});
+  eq([await C.today(dead.env), c2, dead.store.m['jhq-vc']], [null, 2, undefined], '連續失敗：只試 2 次，不記日期');
+  let c3 = 0; const read = mk({wait: async () => {}, fetch: async () => { c3++; return c3 === 1 ? res(503, {}) : res(200, {value: 9}); }}); read.store.set('jhq-vc', '2026-12-19');
+  const rr = await C.today(read.env); eq([rr.n, rr.counted, c3], [9, false, 2], '只讀取的情況也會重試 1 次');
+  let waitedOk = 0; const fine = mk({wait: async () => { waitedOk++; }, fetch: async () => res(200, {value: 3})});
+  await C.today(fine.env); eq(waitedOk, 0, '成功就不等、不重試');
+  let c5 = 0; const noWait = mk({fetch: async () => { c5++; return res(500, {}); }});
+  await C.today(noWait.env); eq(c5, 1, '環境沒有 wait 就不重試');
+  const ms = [], tt = mk({setTimeout: (f, m) => { ms.push(m); return 1; }, clearTimeout: () => {}, AbortController: class { constructor() { this.signal = {}; } abort() {} }});
+  await C.today(tt.env); await C.week(tt.env, 1); eq([ms[0], ms[1]], [12000, 8000], '逾時：今天的數字等 12 秒，7 天面板的讀取等 8 秒');
+}
+
 // ---- 不是正式網站：一個請求都不送
 for (const h of ['localhost', '127.0.0.1', '', undefined, 'example.com', 'someone.github.io', C.HOST + '.evil.com', 'evil-' + C.HOST]) {
   const t = mk({host: h});
