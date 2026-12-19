@@ -534,6 +534,10 @@ a.chip{display:inline-flex; align-items:center; gap:4px}
 .wtag.w2{background:#4b3c0a; color:#fde68a} .wtag.w3{background:#5b1a2a; color:#fecdd3}
 .ust{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:2px 0 4px}
 details.chf{margin:2px 0 14px}
+/* 「我的」頁收摺區塊（詳細數據、設定）：整條標題都可以點，至少 48px 高 */
+details.fold{margin:18px 0 6px} details.fold summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-height:48px; padding:10px 16px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-weight:700}
+details.fold summary::-webkit-details-marker{display:none} details.fold summary::after{content:'▸ 展開'; margin-left:auto; color:var(--mute); font-size:.85rem; font-weight:600}
+details.fold[open] summary{border-color:var(--acc); margin-bottom:10px} details.fold[open] summary::after{content:'▾ 收起'} details.fold summary .sm{font-weight:600}
 details.chf summary{cursor:pointer; display:inline-block; background:var(--card); border:1px solid var(--line); border-radius:99px; padding:6px 14px}
 details.chf summary b{color:var(--acc)}
 details.chf[open] summary{border-color:var(--acc)}

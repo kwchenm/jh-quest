@@ -1817,6 +1817,8 @@ function bindRewards(p) {
   };
 }
 const SHIPS = Object.entries(RPG.SHIP_STATS).map(([e, s]) => [e, s.cost]);   // [emoji, 價格]：價格和屬性都在 js/rpg.js 的 SHIP_STATS
+const FOLD = {};                                  // 「我的」頁收摺區塊的開關（換文字大小、升級後重畫也保持原樣）
+const fold = (k, title, body) => `<details class="fold" data-fold="${k}" ${FOLD[k] ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
 function viewMe(tab) {
   if (['ship', 'mod', 'shield', 'title'].includes(tab)) meTab = tab;   // #/me/mod：直接打開機庫的「升級」
   const p = P();
@@ -1825,21 +1827,22 @@ function viewMe(tab) {
     const wr = Object.keys(p.wrong).filter(id => QS[id] && QS[id].sid === s.id).length, wk = s.units.filter(u => weak(u.id).lv === 3).length;
     return `<tr><td>${s.icon} ${esc(s.name)}</td><td>${lit} / ${s.units.length}</td><td>★ ${got} / ${s.units.length * 3}</td><td>${s.units.filter(u => isGold(u.id)).length ? '🏅 ' + s.units.filter(u => isGold(u.id)).length : '—'}</td><td>${wr}</td><td>${wk ? `<a href="#/review/${s.id}">🔴 ${wk} 章</a>` : '—'}</td></tr>`;
   }).join('');
-  app.innerHTML = heroHTML() + `<h1>我的進度</h1>
-    <div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>精熟</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
-    <div class="panel row"><span>累計練習 <b>${p.done}</b> 題・答對 <b>${p.right}</b>（${p.done ? Math.round(p.right / p.done * 100) : 0}%）</span><a class="btn ghost sm" href="#/report">📊 家長週報</a></div>
-    <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
-    <h2>🛠 機庫</h2>${hangarHTML(p)}
+  // 機庫放最上面（玩家最想看的）；詳細數據表格和設定收摺在後面
+  app.innerHTML = heroHTML() + `<h1>🛠 機庫與艦船升級</h1>${hangarHTML(p)}
     <h2>🎁 獎勵兌換</h2>${rewardsHTML(p)}
+    <h2>🧠 你最常選的錯誤想法</h2>${mineHTML()}
+    ${fold('data', `📊 我的進度：各星系詳細數據<span class="mute sm">累計 ${p.done} 題</span>`, `<div class="panel tscroll"><table><tr><th>星系</th><th>點亮星球</th><th>能量核心</th><th>精熟</th><th>錯題</th><th>待加強</th></tr>${rows}</table></div>
+    <div class="panel row"><span>累計練習 <b>${p.done}</b> 題・答對 <b>${p.right}</b>（${p.done ? Math.round(p.right / p.done * 100) : 0}%）</span><a class="btn ghost sm" href="#/report">📊 家長週報</a></div>`)}
+    ${fold('set', '⚙️ 設定：文字大小、音量、震動、減少動態、教學', settingsHTML())}
     <h2>切換／新增使用者</h2><div class="panel row">
       <select id="who">${Object.keys(DB.profiles).map(n => `<option ${n === DB.cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <input type="text" id="nn" placeholder="新名字" maxlength="12"><button class="btn ghost" id="add">新增並切換</button></div>
     <h2>備份與還原</h2><div class="panel"><p class="mute sm">紀錄只存在這台裝置的瀏覽器裡。換裝置或清除瀏覽資料前，請先匯出備份。</p>
       <div class="row"><button class="btn ghost" id="exp">匯出備份檔</button><label class="btn ghost">匯入備份檔<input type="file" id="imp" accept=".json" hidden></label>
       <button class="btn danger" id="clr">清除「${esc(DB.cur)}」的紀錄</button></div></div>
-    ${settingsHTML()}
     <p class="mute sm">資料版本：${esc(META.updated || '')}・${Object.keys(UNITS).length} 顆星球・${Object.keys(LABS).length} 個實驗室・${Object.keys(QS).length} 題</p>`;
   bindHangar(p); bindRewards(p); bindSettings();
+  $$('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { FOLD[d.dataset.fold] = d.open; }));
   $('#who').onchange = e => { DB.cur = e.target.value; save(); viewMe(); };
   $('#add').onclick = () => { const n = $('#nn').value.trim(); if (!n) return; DB.cur = n; P(); save(); viewMe(); };
   $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB)], {type: 'application/json'})); a.download = '知識星航備份-' + today() + '.json'; a.click(); DB.bk = today(); save(); };
@@ -1867,7 +1870,7 @@ app.addEventListener('click', e => { if (e.target.closest('#bkl')) { DB.bk = tod
 
 function settingsHTML() {
   const s = DB.settings, F = [[90, '小'], [100, '中'], [115, '大'], [130, '特大']];
-  return `<h2>⚙️ 設定</h2><div class="panel setp">
+  return `<div class="panel setp">
     <div class="srow"><span class="mute">文字大小</span><div class="chips">${F.map(([v, n]) => `<button class="chip ${s.font === v ? 'on' : ''}" data-font="${v}" aria-pressed="${s.font === v}">${n}</button>`).join('')}</div></div>
     <div class="srow"><span class="mute">音量</span><input type="range" id="vol" min="0" max="100" step="5" value="${Math.round(s.vol * 100)}" aria-label="音量"><b id="volv">${Math.round(s.vol * 100)}%</b></div>
     <div class="srow"><span class="mute">震動回饋</span><button class="chip ${s.vib ? 'on' : ''}" data-tog="vib" aria-pressed="${s.vib}">${s.vib ? '開' : '關'}</button>
