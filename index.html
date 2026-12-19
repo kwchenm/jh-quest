@@ -17,6 +17,8 @@
 <div class="stars" aria-hidden="true"></div>
 <header class="top">
   <a class="brand" href="#/">🚀 <span>國中知識星航</span></a>
+  <button id="vc" class="vc" type="button" hidden aria-expanded="false" aria-controls="vcp">👀 <span class="vl">今天</span> <b>0</b></button>
+  <div id="vcp" class="vcp" role="region" aria-label="每天的點閱量" hidden></div>
   <nav class="tabs" aria-label="主選單">
     <a href="#/" data-nav="home"><i aria-hidden="true">🗺️</i><span>星圖</span></a>
     <a href="#/review" data-nav="review"><i aria-hidden="true">🎯</i><span>複習</span></a>
@@ -31,6 +33,7 @@
 <footer class="foot">
   <span id="bankInfo"></span>
   <span>依教育部 108 課綱學習內容編寫，跨康軒／翰林／南一版本共通主題。內容為原創，若有疑義請以課本為準。</span>
+  <span>站名旁邊的「👀 數字」是今天有幾台裝置打開過本站：用免費的計數服務，只送「+1」，不含姓名或學習紀錄。</span>
 </footer>
 <script defer src="js/labs.js?v=17"></script>
 <script defer src="js/labs2.js?v=17"></script>
@@ -40,6 +43,7 @@
 <script defer src="js/rpg.js?v=17"></script>
 <script defer src="js/sync.js?v=17"></script>
 <script defer src="js/app.js?v=17"></script>
+<script defer src="js/counter.js?v=17"></script>
 <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 </body>
 </html>

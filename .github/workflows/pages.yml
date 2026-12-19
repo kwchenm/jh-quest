@@ -34,6 +34,8 @@ jobs:
         run: node scripts/test-sync.mjs
       - name: RPG 成長系統測試（等級、技能點、模組、被動、戰鬥結算）
         run: node scripts/test-rpg.mjs
+      - name: 點閱計數測試（台灣日期、同一台裝置一天只算一次、失敗不顯示、不送多餘資料）
+        run: node scripts/test-counter.mjs
       - name: 整理要發布的檔案
         run: |
           mkdir _site

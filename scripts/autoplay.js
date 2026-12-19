@@ -594,6 +594,124 @@ window.__layoutOne = async () => {
   } finally { window.__fast = fast0; location.hash = '#/'; }
   return {ok: !errs.length, size: innerWidth + '×' + innerHeight, errs};
 };
+/* 每天的點閱量：__counterOne()
+   用假的計數服務（不會連到真的計數器）檢查：標籤與 7 天面板的內容、Esc／點外面關閉、同一台裝置不重複計次、
+   ?nocount、失敗時不顯示、玩遊戲時隱藏、本機不送請求；也檢查上方一列在目前視窗大小下沒有擠壞（不重疊、不換行、不超出畫面）。
+   用法同 __layoutOne：手機 375、平板 768、寬螢幕 1920 各跑一次 await __counterOne() */
+window.__counterOne = async () => {
+  const errs = [], C = window.COUNTER, bad = m => errs.push(m);
+  const chip = $('#vc'), pop = $('#vcp'), hd = $('header.top');
+  if (!C || !chip || !pop || !hd) return {ok: false, errs: ['找不到 COUNTER、#vc、#vcp 或 header']};
+  const realSave = localStorage.getItem('jhq-v1'), realFlag = localStorage.getItem('jhq-vc'), W = innerWidth;
+  const mkStore = () => { const m = {}; return {m, get: k => (k in m ? m[k] : null), set: (k, v) => { m[k] = v; }, del: k => { delete m[k]; }}; };
+  const days = C.lastDays(Date.now(), 7), srv = {[days[0]]: 12, [days[1]]: 30, [days[2]]: 7, [days[4]]: 25, [days[5]]: 100234}, log = [];
+  const res = (st, b) => ({status: st, ok: st < 300, json: async () => b});
+  const fake = async url => {
+    log.push(url); const m = /\/(hit|get)\/[^/]+\/(\d{4}-\d{2}-\d{2})$/.exec(url); if (!m) return res(400, {});
+    if (m[2] === days[3]) return res(500, {});                                   // 這一天故意失敗 → 面板顯示 —
+    if (m[1] === 'hit') { srv[m[2]] = (srv[m[2]] || 0) + 1; return res(200, {value: srv[m[2]]}); }
+    return m[2] in srv ? res(200, {value: srv[m[2]]}) : res(404, {error: 'Key not found'});
+  };
+  const env = o => ({host: C.HOST, fetch: fake, store: mkStore(), search: '', ...o});
+  const R = e => e.getBoundingClientRect(), shown = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const parts = () => ['.brand', '.tabs', '#vc', '#snd'].map(s => [s, $(s)]).filter(([, e]) => e && shown(e) && getComputedStyle(e).position !== 'fixed');
+  const tabH = () => Math.max(...$$('.tabs a').map(a => Math.round(R(a).height)));
+  const key = e => document.dispatchEvent(new KeyboardEvent('keydown', {key: e, bubbles: true}));
+  const bars = () => $$('#vcp li').map(li => [tx(li.querySelector('.d')), tx(li.querySelector('.n')), li.querySelector('.bar i').style.width]);
+  try {
+    location.hash = '#/'; await sleep(300); document.body.classList.remove('playing');
+    // 0) 本機（不是正式網站）：隱藏、不送請求
+    const f0 = window.fetch; let sent = 0;              // 包一層 fetch，數有沒有送出計數服務的請求（init 會在這時候綁定 fetch）
+    window.fetch = function (u, ...a) { if (/abacus/.test(String(u))) sent++; return f0.call(window, u, ...a); };
+    try { await C.init(); } finally { window.fetch = f0; }
+    if (!chip.hidden || sent) bad(`本機不該顯示、也不該送請求（hidden=${chip.hidden}，送了 ${sent} 個請求）`);
+    const h0 = Math.round(R(hd).height), t0 = tabH(), b0 = Math.round(R($('.brand')).height);
+    const tab0 = R($('.tabs')), snd0 = R($('#snd')), mobile = W <= 640;
+
+    // 1) 第一次打開：算 1 次
+    const s1 = mkStore(), r1 = await C.init(env({store: s1}));
+    if (!r1 || r1.n !== 13 || !r1.counted) bad('第一次打開應該算 1 次，今天變成 13：' + JSON.stringify(r1));
+    if (chip.hidden || !/13/.test(tx(chip))) bad('標籤沒有顯示 13：' + tx(chip));
+    if (!/13 台裝置/.test(chip.getAttribute('aria-label') || '')) bad('aria-label 沒有寫出數字');
+    if (s1.m['jhq-vc'] !== days[0]) bad('沒有記下今天已經算過');
+    if (log.length !== 1 || !/\/hit\//.test(log[0])) bad('第一次打開應該只送 1 個 hit：' + log.join(' '));
+    await sleep(60);
+    // 上方一列：高度不變、分頁不換行、各項不重疊、都在畫面內
+    if (Math.round(R(hd).height) !== h0) bad(`標籤出現後上方一列高度變了（${h0} → ${Math.round(R(hd).height)}）`);
+    if (tabH() !== t0) bad(`標籤出現後分頁被擠到換行（高度 ${t0} → ${tabH()}）`);
+    if (Math.round(R($('.brand')).height) !== b0) bad('標籤出現後站名被擠到換行');
+    if (hd.scrollWidth > hd.clientWidth + 1) bad(`上方一列橫向超出（${hd.scrollWidth} > ${hd.clientWidth}）`);
+    const ps = parts();
+    for (const [n, e] of ps) { const r = R(e); if (r.left < -0.5 || r.right > W + 0.5) bad(`${n} 超出畫面（${Math.round(r.left)}～${Math.round(r.right)}）`); }
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      const A = R(ps[i][1]), B = R(ps[j][1]); if (A.left < B.right - 0.5 && B.left < A.right - 0.5 && A.top < B.bottom - 0.5 && B.top < A.bottom - 0.5) bad(`${ps[i][0]} 和 ${ps[j][0]} 重疊`); }
+    {   // 位置不能亂：分頁和音效鈕不被推動；站名不被截斷（很窄的視窗除外）；點擊範圍夠大
+      const tab1 = R($('.tabs')), snd1 = R($('#snd')), brand = $('.brand');
+      if (!mobile && (Math.abs(tab1.left - tab0.left) > 1 || Math.abs(tab1.right - tab0.right) > 1)) bad(`標籤出現時分頁被推動了（${Math.round(tab0.left)} → ${Math.round(tab1.left)}）`);
+      if (Math.abs(snd1.left - snd0.left) > 1) bad('標籤出現時音效鈕被推動了');
+      if (brand.scrollWidth > brand.clientWidth + 1 && W >= 700) bad(`站名被截斷了（${brand.scrollWidth} > ${brand.clientWidth}）`);
+      if (R(brand).width < 30) bad('站名縮到看不見');
+      const cr = R(chip), cx = cr.left + cr.width / 2;
+      if (cr.height < 26) bad('標籤太矮（' + Math.round(cr.height) + 'px）');
+      for (const y of [cr.top - 5, cr.bottom + 5]) { const hit = document.elementFromPoint(cx, y); if (!hit || !chip.contains(hit)) bad('標籤的點擊範圍太小（離邊緣 5px 就點不到）'); }
+    }
+
+    // 2) 點開：7 天
+    chip.click(); await sleep(200);
+    if (pop.hidden || chip.getAttribute('aria-expanded') !== 'true') bad('點標籤沒有打開面板');
+    const rows = bars();
+    if (rows.length !== 7) bad('面板應該有 7 天，實際 ' + rows.length);
+    else {
+      const want = [['今天', '13'], ['昨天', '30'], [null, '7'], [null, '—'], [null, '25'], [null, '100,234'], [null, '0']];
+      want.forEach(([d, n], i) => { if ((d && rows[i][0] !== d) || rows[i][1] !== n) bad(`第 ${i + 1} 列應該是 ${d || '日期'}／${n}，實際 ${rows[i].slice(0, 2).join('／')}`); });
+      if (rows[5][2] !== '100%' || rows[6][2] !== '0%' || rows[3][2] !== '0%') bad('長條圖寬度不對：' + rows.map(x => x[2]).join(' '));
+      if (!new RegExp(days[2].slice(5).replace('-', '/')).test(rows[2][0])) bad('第 3 列日期不對：' + rows[2][0]);
+    }
+    const pr = R(pop);
+    if (pr.left < -0.5 || pr.right > W + 0.5 || pr.top < R(hd).bottom - 1 || pr.bottom > innerHeight + 0.5) bad(`面板超出畫面（${Math.round(pr.left)},${Math.round(pr.top)}～${Math.round(pr.right)},${Math.round(pr.bottom)}，視窗 ${W}×${innerHeight}）`);
+    if (pop.scrollWidth > pop.clientWidth + 1) bad('面板內容橫向超出');
+    { const cl = R(chip).left; if (cl + pr.width <= W - 12 && Math.abs(pr.left - cl) > 2) bad(`面板沒有對齊標籤（${Math.round(pr.left)} ≠ ${Math.round(cl)}）`); }
+    if (!/一天只算 1 次/.test(tx(pop)) || !/不含姓名/.test(tx(pop))) bad('面板缺少說明');
+    if (log.length !== 7 || log.slice(1).some(u => !/\/get\//.test(u))) bad('點開面板應該再讀 6 天（只 get）：共 ' + log.length + ' 個請求');
+    // 3) 關閉：Esc、點外面、點面板裡面不關；再開不重讀
+    key('Escape'); if (!pop.hidden || chip.getAttribute('aria-expanded') !== 'false') bad('Esc 沒有關閉面板');
+    chip.click(); await sleep(60); if (pop.hidden) bad('再點一次標籤應該重新打開');
+    if (log.length !== 7) bad('1 分鐘內再打開不該重讀（請求 ' + log.length + ' 個）');
+    pop.click(); if (pop.hidden) bad('點面板裡面不該關閉');
+    document.body.click(); if (!pop.hidden) bad('點面板外面沒有關閉');
+    chip.click(); await sleep(30); chip.click(); if (!pop.hidden) bad('點標籤兩次應該是開、關');
+
+    // 3b) 大數字：標籤縮成「萬」，上方一列不被擠壞、分頁不被推動
+    await C.init(env({fetch: async () => res(200, {value: 123456})})); await sleep(60);
+    if (!/12\.3萬/.test(tx(chip))) bad('大數字標籤應該縮成 12.3萬：' + tx(chip));
+    if (hd.scrollWidth > hd.clientWidth + 1 || Math.round(R(hd).height) !== h0) bad('大數字把上方一列擠壞了');
+    if (!mobile && Math.abs(R($('.tabs')).right - tab0.right) > 1) bad('大數字把分頁推動了');
+    if (R(chip).width > 130) bad('大數字的標籤太寬：' + Math.round(R(chip).width) + 'px');
+    // 4) 同一台裝置再打開：不再算
+    const before = srv[days[0]], r2 = await C.init(env({store: s1}));
+    if (!r2 || r2.counted || r2.n !== before || srv[days[0]] !== before || !/\/get\//.test(log[log.length - 1])) bad('同一天再打開不該再算：' + JSON.stringify(r2));
+    // 5) 另一台裝置：+1
+    const r3 = await C.init(env()); if (!r3 || !r3.counted || r3.n !== before + 1) bad('另一台裝置應該 +1：' + JSON.stringify(r3));
+    // 6) ?nocount
+    const s6 = mkStore(), r4 = await C.init(env({store: s6, search: '?nocount=1'}));
+    if (!r4 || r4.counted || !r4.off || s6.m['jhq-vc'] !== 'off' || srv[days[0]] !== before + 1) bad('?nocount=1 應該只讀取、不增加：' + JSON.stringify(r4));
+    chip.click(); await sleep(200); if (!/這台裝置不計入/.test(tx(pop))) bad('不計數的裝置，面板應該寫「這台裝置不計入」'); key('Escape');
+    const r5 = await C.init(env({store: s6, search: '?nocount=0'})); if (!r5 || !r5.counted || s6.m['jhq-vc'] !== days[0]) bad('?nocount=0 應該恢復計數：' + JSON.stringify(r5));
+    // 7) 失敗：不顯示、不記
+    const s7 = mkStore(), r6 = await C.init(env({store: s7, fetch: async () => { throw new Error('offline'); }}));
+    if (r6 !== null || !chip.hidden || !pop.hidden || s7.m['jhq-vc'] !== undefined) bad('失敗時標籤應該隱藏、不記日期');
+    // 8) 玩遊戲時隱藏
+    await C.init(env()); chip.click(); await sleep(150);
+    document.body.classList.add('playing');
+    if (getComputedStyle(chip).display !== 'none' || getComputedStyle(pop).display !== 'none') bad('玩遊戲時標籤和面板應該隱藏');
+    document.body.classList.remove('playing');
+  } finally {
+    document.body.classList.remove('playing'); await C.init();
+    if (localStorage.getItem('jhq-v1') !== realSave) bad('存檔 jhq-v1 被改到了！');
+    if (localStorage.getItem('jhq-vc') !== realFlag) bad('真正的 localStorage 被寫進計數記號（應該只寫假的）');
+  }
+  return {ok: !errs.length, size: innerWidth + '×' + innerHeight, errs};
+};
 window.__autoAll = async (filter = () => true, opt = {}) => {
   const D = await load(); window.__auto = { done: false, bad: [], n: 0, kinds: {}, checked: 0, wrongSeen: 0 };
   for (const uid of D.list.filter(filter)) {
