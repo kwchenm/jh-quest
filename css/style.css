@@ -379,6 +379,7 @@ td,th{padding:6px 8px; border-bottom:1px solid var(--line); text-align:left}
 @media (max-width:640px){
   h1{font-size:1.25rem} .qbox{font-size:1.02rem}
   .node{width:94%} .pl{width:56px; height:56px; font-size:1.5rem} .pl.big{width:76px; height:76px; font-size:2rem}
+  .path{padding-left:12px; padding-right:12px}   /* 點亮的星球有光環（比星球寬 24%），留一點邊才不會超出螢幕 */
   .gorb{width:66px; height:66px; font-size:1.8rem}
   .bks.n3{grid-template-columns:1fr} .sky{height:210px}
   .dsides{grid-template-columns:1fr} .dside.a{transform:rotate(180deg)}
