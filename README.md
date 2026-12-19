@@ -336,7 +336,7 @@ node scripts/test-labs.mjs
 
 網站用 [GoatCounter](https://www.goatcounter.com/) 計算造訪次數。官方說明：合理的公開網站可以免費使用。
 
-- **代號**：`jh-quest`。後台是 https://jh-quest.goatcounter.com ，用註冊的帳號登入。換代號的話，要改 `index.html` 裡的網址，這份 README 也要一起改。
+- **代號**：`wayne-jh-quest`。後台是 https://wayne-jh-quest.goatcounter.com ，用註冊的帳號登入。換代號的話，要改 `index.html` 裡的網址，這份 README 也要一起改。
 - **後台看得到**：造訪次數、瀏覽器、作業系統、螢幕寬度、地點、來源網站。地點目前只確定到國家，縣市是否會顯示待核對。
 - **送出的資料**：網頁路徑、來源網站（referrer；官方沒說會不會去掉網址後面的參數，待核對）、瀏覽器與系統、螢幕寬度、語言、依 IP 判斷的地點。
 - **不送、不存的資料**：不用 cookie，不存 IP。官方說明：IP 和瀏覽器資訊只在記憶體裡暫存最多 8 小時，用來分辨同一台裝置。不送姓名、學習紀錄或備份內容。
